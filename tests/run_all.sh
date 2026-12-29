@@ -321,6 +321,12 @@ try:
         (34, "tools/call", {"name": "browser_restore", "arguments": {"name": "cp1"}}),
         (35, "tools/call", {"name": "browser_policy", "arguments": {"read_only": True}}),
         (36, "tools/call", {"name": "browser_eval", "arguments": {"script": "let r=0; fetch('http://127.0.0.1:19411/search?q=x',{method:'POST',body:'a=1'}).then(res=>{r=res.status;}); r"}}),
+        (37, "tools/call", {"name": "browser_research", "arguments": {"question": "Cluster", "urls": "http://127.0.0.1:19411/"}}),
+        (38, "tools/call", {"name": "browser_action_preview", "arguments": {"form_id": 0}}),
+        (39, "tools/call", {"name": "browser_secret_set", "arguments": {"name": "api_k", "value": "super_secret_999"}}),
+        (40, "tools/call", {"name": "browser_cookie_list", "arguments": {"redact": True}}),
+        (41, "tools/call", {"name": "browser_metrics", "arguments": {}}),
+        (42, "tools/call", {"name": "browser_benchmark", "arguments": {"suite": "smoke"}}),
     ]:
         line = json.dumps({"jsonrpc": "2.0", "id": mid, "method": meth, "params": params}) + "\n"
         if mid == 35:
@@ -356,10 +362,18 @@ try:
             assert '"read_only":1' in data["result"]["content"][0]["text"], data
         if mid == 36:
             assert data["result"]["content"][0]["text"].strip() == "403", f"JS fetch bypassed read_only: {data}"
+        if mid == 37:
+            assert "passages" in data["result"]["content"][0]["text"], data
+        if mid == 39:
+            assert "super_secret_999" not in data["result"]["content"][0]["text"], "Secret echoed!"
+        if mid == 42:
+            assert "parse_snapshot_ms" in data["result"]["content"][0]["text"], data
 finally:
     p.kill()
     p.wait()
 PY
+CORE_CNT=$(printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | ./bin/cluster-browser mcp --tool-profile core | python3 -c "import sys,json; print(len(json.load(sys.stdin)['result']['tools']))")
+[ "$CORE_CNT" -le 15 ]
 echo "PASS: persistent-stdin MCP flush & conformance verified."
 
 # 4j. Large >180KB head before <body> (Wikipedia regression P3-02) & BOT_CHALLENGE detection (P3-11)
