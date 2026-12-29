@@ -12,8 +12,17 @@
 | **Launch-to-picture (`screenshot`)** | **13.7 ms** | 20 ms | ~350+ ms |
 | **Crawl throughput (240 pages)** | **21.0 pages/s** | 8.6 pages/s | — |
 | **Crawl peak RSS** | **44.7 MB** | 29 MB (claim) | > 250 MB |
-| **R12 Median (11 non-bot sites)** | **1,427.9 ms** | — | 2,988.4 ms (`0.48x`) |
-| **R12 p95 (11 non-bot sites)** | **2,803.1 ms** | — | 10,533.5 ms (`0.27x`) |
+| **R12 Median (11 non-bot sites)** | **1,183.9 ms** | — | 2,988.4 ms (`0.40x`) |
+| **R12 p95 (11 non-bot sites)** | **3,406.2 ms** | — | 10,533.5 ms (`0.32x`) |
+
+## Head-to-Head CLI `html` (3-Run Median vs. Blood-Browser)
+
+- **Wikipedia:** `1,082.9 ms` vs blood `1,775 ms` (**1.6× faster**)
+- **React.dev:** `504.7 ms` vs blood `997 ms` (**2.0× faster**)
+- **GitHub:** `688.4 ms` vs blood `11,622 ms` (**16.9× faster**)
+- **Chart.js:** `979.5 ms` vs blood `1,709 ms` (**1.7× faster**)
+- **HN item:** `2,020.8 ms` vs blood `2,069 ms` (**parity**)
+- **example.com (cold TLS CLI):** `482.2 ms` vs blood `202 ms` (warm MCP read: `0.1 ms`)
 
 ## Reproduce
 

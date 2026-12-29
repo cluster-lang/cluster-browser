@@ -182,9 +182,11 @@ fn _br_find_hdr(hdrs: string, name_low: string) -> string:
     return ""
 
 fn _br_decode_chunked(body: string) -> string:
-    out := ""
-    pos := 0
     n := string_length(body)
+    if n == 0: return ""
+    buf := mem_alloc(n + 1)
+    o := 0
+    pos := 0
     while pos < n:
         eol := sys_str_find_from(body, "\r\n", pos)
         if eol < 0: break
@@ -192,8 +194,97 @@ fn _br_decode_chunked(body: string) -> string:
         pos = eol + 2
         if sz <= 0: break
         if pos + sz > n: sz = n - pos
-        out = out + substring(body, pos, sz)
+        ci := 0
+        while ci < sz:
+            ptr_write_u8(ptr_add(buf, o), byte_at(body, pos + ci) & 255)
+            o = o + 1
+            ci = ci + 1
         pos = pos + sz + 2
+    out := str_from_parts(buf, o)
+    mem_free(buf)
+    return out
+
+fn _br_buf_append(buf: ptr, tot: int, max_b: int, s: string) -> int:
+    sl := string_length(s)
+    if tot + sl > max_b: sl = max_b - tot
+    i := 0
+    while i < sl:
+        ptr_write_u8(ptr_add(buf, tot + i), byte_at(s, i) & 255)
+        i = i + 1
+    return tot + sl
+
+fn _br_buf_has_chunk_end(buf: ptr, body_start: int, tot: int) -> int:
+    if tot - body_start >= 5:
+        if (ptr_read_u8(ptr_add(buf, tot - 5)) & 255) == 48 and (ptr_read_u8(ptr_add(buf, tot - 4)) & 255) == 13 and (ptr_read_u8(ptr_add(buf, tot - 3)) & 255) == 10 and (ptr_read_u8(ptr_add(buf, tot - 2)) & 255) == 13 and (ptr_read_u8(ptr_add(buf, tot - 1)) & 255) == 10:
+            return 1
+    return 0
+
+fn _br_read_http_tls(th: int, max_b: int, t0: int, &keep_ok: vector[int]) -> string:
+    buf := mem_alloc(max_b + 1)
+    tot := 0
+    he := -1
+    cl := -1
+    is_chunked := 0
+    conn_close := 0
+    is_h11 := 0
+    while tot < max_b and (sys_mono_ms() - t0) < 12000:
+        ch := tls_socket_read(th, 16384)
+        if string_length(ch) == 0: break
+        tot = _br_buf_append(buf, tot, max_b, ch)
+        if he < 0:
+            he = _br_find_hdr_end_ptr(buf, tot)
+            if he >= 0:
+                hdrs := str_from_parts(buf, he)
+                if sys_str_starts(hdrs, "HTTP/1.1") != 0: is_h11 = 1
+                cl_s := _br_find_hdr(hdrs, "content-length")
+                if cl_s != "": cl = to_int(cl_s)
+                te := sys_str_lower(_br_find_hdr(hdrs, "transfer-encoding"))
+                if sys_str_find_from(te, "chunked", 0) >= 0: is_chunked = 1
+                cc := sys_str_lower(_br_find_hdr(hdrs, "connection"))
+                if sys_str_find_from(cc, "close", 0) >= 0: conn_close = 1
+        if he >= 0:
+            if cl >= 0 and tot >= he + 4 + cl:
+                if is_h11 != 0 and conn_close == 0: keep_ok[(0)] = 1
+                break
+            if is_chunked != 0 and _br_buf_has_chunk_end(buf, he + 4, tot) != 0:
+                if is_h11 != 0 and conn_close == 0: keep_ok[(0)] = 1
+                break
+    out := str_from_parts(buf, tot)
+    mem_free(buf)
+    return out
+
+fn _br_read_http_tcp(fd: int, max_b: int, t0: int, &keep_ok: vector[int]) -> string:
+    buf := mem_alloc(max_b + 1)
+    tot := 0
+    he := -1
+    cl := -1
+    is_chunked := 0
+    conn_close := 0
+    is_h11 := 0
+    while tot < max_b and (sys_mono_ms() - t0) < 12000:
+        ch := tcp_read(fd, 16384)
+        if string_length(ch) == 0: break
+        tot = _br_buf_append(buf, tot, max_b, ch)
+        if he < 0:
+            he = _br_find_hdr_end_ptr(buf, tot)
+            if he >= 0:
+                hdrs := str_from_parts(buf, he)
+                if sys_str_starts(hdrs, "HTTP/1.1") != 0: is_h11 = 1
+                cl_s := _br_find_hdr(hdrs, "content-length")
+                if cl_s != "": cl = to_int(cl_s)
+                te := sys_str_lower(_br_find_hdr(hdrs, "transfer-encoding"))
+                if sys_str_find_from(te, "chunked", 0) >= 0: is_chunked = 1
+                cc := sys_str_lower(_br_find_hdr(hdrs, "connection"))
+                if sys_str_find_from(cc, "close", 0) >= 0: conn_close = 1
+        if he >= 0:
+            if cl >= 0 and tot >= he + 4 + cl:
+                if is_h11 != 0 and conn_close == 0: keep_ok[(0)] = 1
+                break
+            if is_chunked != 0 and _br_buf_has_chunk_end(buf, he + 4, tot) != 0:
+                if is_h11 != 0 and conn_close == 0: keep_ok[(0)] = 1
+                break
+    out := str_from_parts(buf, tot)
+    mem_free(buf)
     return out
 
 fn _br_str_to_byte_vec(s: string) -> vector[int]:
@@ -378,22 +469,16 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
                 status_out[(0)] = 502
                 final_url_out[(0)] = cur_url
                 return "<html><head><title>TLS Error</title></head><body><h1>TLS Connection Failed</h1></body></html>"
-            while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
-                ch := tls_socket_read(th, 16384)
-                if string_length(ch) == 0: break
-                raw_resp = raw_resp + ch
-                if _br_http_body_complete(raw_resp) != 0: break
+            keep_ok := [0]
+            raw_resp = _br_read_http_tls(th, max_b, t0, &keep_ok)
             if raw_resp == "" and reused != 0:
                 tls_socket_close(th)
                 th = tls_socket_connect(u.host, u.port, 1)
                 if th >= 0:
                     _ := tls_socket_write(th, req)
-                    while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
-                        ch := tls_socket_read(th, 16384)
-                        if string_length(ch) == 0: break
-                        raw_resp = raw_resp + ch
-                        if _br_http_body_complete(raw_resp) != 0: break
-            if sys_str_starts(raw_resp, "HTTP/1.1") != 0 and _br_http_body_complete(raw_resp) != 0 and sys_str_find_from(sys_str_lower(raw_resp), "connection: close", 0) < 0:
+                    keep_ok[(0)] = 0
+                    raw_resp = _br_read_http_tls(th, max_b, t0, &keep_ok)
+            if keep_ok[(0)] != 0:
                 _br_ka_put(&sess, ka_key, th)
             else:
                 tls_socket_close(th)
@@ -426,23 +511,17 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
                 status_out[(0)] = 502
                 final_url_out[(0)] = cur_url
                 return "<html><head><title>Connection Error</title></head><body><h1>Connection Failed</h1></body></html>"
-            while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
-                ch := tcp_read(fd, 16384)
-                if string_length(ch) == 0: break
-                raw_resp = raw_resp + ch
-                if _br_http_body_complete(raw_resp) != 0: break
+            keep_ok_h := [0]
+            raw_resp = _br_read_http_tcp(fd, max_b, t0, &keep_ok_h)
             if raw_resp == "" and reused_h != 0:
                 tcp_close(fd)
                 fd = tcp_connect(conn_host, conn_port)
                 if fd >= 0:
                     _br_set_sock_timeout(fd, 10)
                     _ := tcp_write(fd, req)
-                    while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
-                        ch := tcp_read(fd, 16384)
-                        if string_length(ch) == 0: break
-                        raw_resp = raw_resp + ch
-                        if _br_http_body_complete(raw_resp) != 0: break
-            if sess.proxy_url == "" and sys_str_starts(raw_resp, "HTTP/1.1") != 0 and _br_http_body_complete(raw_resp) != 0 and sys_str_find_from(sys_str_lower(raw_resp), "connection: close", 0) < 0:
+                    keep_ok_h[(0)] = 0
+                    raw_resp = _br_read_http_tcp(fd, max_b, t0, &keep_ok_h)
+            if sess.proxy_url == "" and keep_ok_h[(0)] != 0:
                 _br_ka_put(&sess, ka_key, fd)
             else:
                 tcp_close(fd)
