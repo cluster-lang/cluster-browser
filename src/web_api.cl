@@ -152,7 +152,7 @@ fn web_run_page_scripts(&sess: BrSession, url: string, raw_html: string) -> JsVm
         if sys_str_trim(code) != "" and string_length(code) <= 16384:
             _ := js_eval(&vm, code)
         i = i + 1
-    web_pump_event_loop(&vm, 64)
+    web_pump_event_loop(&vm, 96)
     ai_l := 0
     while ai_l < list_size(vm.api_logs):
         list_push(sess.net_logs, vm.api_logs[(ai_l)])

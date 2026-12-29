@@ -1,4 +1,4 @@
-// Pure-Cluster Watchdog & Hard Deadline Guard (WS-S1 / WS-S3 / A3)
+// Pure-Cluster Watchdog & Hard Deadline Guard (WS-S1 / WS-S3 / A3 / B1)
 import std.sysutil
 
 fn wd_deadline_exceeded(start_ms: int, budget_ms: int) -> int:
@@ -16,6 +16,12 @@ fn wd_hydrate_quiesce_ticks() -> int:
 
 fn wd_max_reveals() -> int:
     return 8
+
+fn wd_reveal_budget_ms() -> int:
+    return 1500
+
+fn wd_footer_hydrate_budget_ms() -> int:
+    return 1200
 
 fn wd_max_session_mb() -> int:
     return 512

@@ -32,6 +32,8 @@ assert ev('Object.keys(Object.groupBy([{k:"a"},{k:"b"}],x=>x.k)).length') == "2"
 assert ev('new WeakRef({v:42}).deref().v') == "42"
 assert ev('new URLSearchParams("?a=7&b=9").get("a")') == "7"
 assert ev('document.createElement("canvas").getContext("2d").measureText("abc").width') == "24"
+assert "PrivacyModalText" in txt_html('<html><body><details><summary>Prefs</summary><p>PrivacyModalText</p></details><div hidden id="S:1"><footer>StreamingFooterOK</footer></div></body></html>')
+assert "StreamingFooterOK" in txt_html('<html><body><div hidden id="S:1"><footer>StreamingFooterOK</footer></div></body></html>')
 
 # L2: Real Canvas2D pixel buffer & WebGL software framebuffer
 assert ev('const c=document.createElement("canvas"); const x=c.getContext("2d"); x.fillStyle="red"; x.fillRect(0,0,10,10); x.getImageData(0,0,10,10).data[0]') == "255"

@@ -740,3 +740,40 @@ fn br_eval_dom_expr(&page: BrPage, expr_in: string) -> string:
                 i = i + 1
             return sys_str_trim(br_extract_selector(&page, sel))
     return ""
+
+fn br_detect_revealable_regions(raw_html: string) -> vector[string]:
+    regions := vector[string]()
+    lim := string_length(raw_html)
+    if lim > 131072: lim = 131072
+    low := sys_str_lower(substring(raw_html, 0, lim))
+    if sys_str_find_from(low, "fides-modal-link", 0) >= 0 or sys_str_find_from(low, "onetrust", 0) >= 0 or sys_str_find_from(low, "didomi", 0) >= 0 or sys_str_find_from(low, "consent-", 0) >= 0:
+        list_push(regions, "consent_trigger")
+    if sys_str_find_from(low, "<details", 0) >= 0:
+        list_push(regions, "details_accordion")
+    if sys_str_find_from(low, "aria-expanded=\"false\"", 0) >= 0:
+        list_push(regions, "aria_collapsed")
+    if sys_str_find_from(low, "role=\"dialog\"", 0) >= 0 or sys_str_find_from(low, "role=\"alertdialog\"", 0) >= 0:
+        list_push(regions, "dialog_region")
+    return regions
+
+fn _br_replace_capped(s: string, pat: string, rep: string, cap: int) -> string:
+    if cap <= 0 or sys_str_find_from(s, pat, 0) < 0: return s
+    out := ""
+    pos := 0
+    cnt := 0
+    plen := string_length(pat)
+    n := string_length(s)
+    while pos < n and cnt < cap:
+        idx := sys_str_find_from(s, pat, pos)
+        if idx < 0: break
+        out = out + substring(s, pos, idx - pos) + rep
+        pos = idx + plen
+        cnt = cnt + 1
+    if pos < n: out = out + substring(s, pos, n - pos)
+    return out
+
+fn br_reveal_collapsed_html(raw_html: string, max_reveals: int) -> string:
+    if max_reveals <= 0 or string_length(raw_html) > 262144: return raw_html
+    out := _br_replace_capped(raw_html, "aria-expanded=\"false\"", "aria-expanded=\"true\"", max_reveals)
+    out = _br_replace_capped(out, "<details", "<details open", max_reveals)
+    return out

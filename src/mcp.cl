@@ -276,6 +276,8 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
 
     t_js_ms := sys_mono_ms() - t_js0
     t_p0 := sys_mono_ms()
+    if st[(0)] < 500 and html != "" and policy_reveal_in_dom_only(sess.read_only) != 0:
+        html = br_reveal_collapsed_html(html, wd_max_reveals())
     pg := br_parse_html(fu[(0)], st[(0)], html)
     t_parse_ms := sys_mono_ms() - t_p0
     _br_set_prof(&sess, "__prof_net_ms", str(t_net_ms))

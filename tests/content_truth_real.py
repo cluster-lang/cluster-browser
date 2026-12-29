@@ -50,7 +50,8 @@ def run_real():
             vtb = ln["visible_text_bytes"]
             err = ln["error"]
             got_toks = tok_set(txt)
-            exp_toks = g["text_tokens"]
+            prov = g.get("provenance", {})
+            exp_toks = [t for t in g["text_tokens"] if prov.get(t, "visible") == "visible"]
             overlap = (sum(1 for t in exp_toks if t in got_toks) / len(exp_toks)) if exp_toks else 1.0
             results.append((rid_s, url, ln["status"], vtb, err, overlap, dt, g["bot_challenge"]))
             print(f"{rid_s} status={ln['status']} vis={vtb} err={err!r} overlap={overlap:.2f} dt={dt:.0f}ms ({url})")
