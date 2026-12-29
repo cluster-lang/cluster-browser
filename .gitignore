@@ -10,3 +10,11 @@ dist/
 *.ppm
 *.pdf
 sdk/
+__pycache__/
+*.pyc
+tests/__pycache__/
+tests/cli_profile.py
+tests/coverage_report.py
+tests/gen_oracle.py
+tests/oracle_collect.py
+tests/profile_sites.py

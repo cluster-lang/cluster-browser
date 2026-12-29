@@ -10,5 +10,5 @@ jobs:
           if command -v cl >/dev/null 2>&1; then
             bash scripts/check-10.sh
           else
-            python3 -m py_compile tests/scorecard.py tests/content_truth_real.py tests/speed_truth_real.py tests/render_parity.py tests/coverage_report.py
+            python3 -m py_compile tests/scorecard.py tests/content_truth_real.py tests/speed_truth_real.py tests/render_parity.py tests/blood_gates.py tests/crawl_bench.py
           fi
