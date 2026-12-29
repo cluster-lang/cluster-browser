@@ -129,17 +129,23 @@ fn br_new_session() -> BrSession:
 
 fn _br_meaningful_text_bytes(md: string) -> int:
     n := string_length(md)
+    if n == 0: return 0
+    lim := n if n <= 4096 else 4096
     cnt := 0
     i := 0
-    while i < n:
+    while i < lim:
         b := byte_at(md, i) & 255
         if (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b >= 128:
             cnt = cnt + 1
         i = i + 1
+    if n > 4096:
+        cnt = cnt + (n - 4096) / 2
     return cnt
 
 fn _br_detect_bot_challenge(raw_html: string, md: string) -> string:
-    low := sys_str_lower(raw_html)
+    hlim := string_length(raw_html)
+    if hlim > 4096: hlim = 4096
+    low := sys_str_lower(substring(raw_html, 0, hlim))
     if sys_str_find_from(low, "cf-browser-verification", 0) >= 0: return "BOT_CHALLENGE"
     if sys_str_find_from(low, "checking your browser", 0) >= 0: return "BOT_CHALLENGE"
     if sys_str_find_from(low, "enable javascript and cookies to continue", 0) >= 0: return "BOT_CHALLENGE"
@@ -147,7 +153,27 @@ fn _br_detect_bot_challenge(raw_html: string, md: string) -> string:
     if sys_str_find_from(low, "just a moment...", 0) >= 0 and _br_meaningful_text_bytes(md) < 80: return "BOT_CHALLENGE"
     if sys_str_find_from(low, "challenges.cloudflare.com/turnstile", 0) >= 0 and _br_meaningful_text_bytes(md) < 80: return "BOT_CHALLENGE"
     if sys_str_find_from(low, "shreddit-app", 0) >= 0 and _br_meaningful_text_bytes(md) < 24: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "prove your humanity", 0) >= 0: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "whoa there, pardner", 0) >= 0: return "BOT_CHALLENGE"
+    if _br_meaningful_text_bytes(md) < 12 and string_length(raw_html) > 200: return "BOT_CHALLENGE"
     return ""
+
+fn _br_set_prof(&sess: BrSession, k: string, v: string):
+    i := 0
+    while i < list_size(sess.storage):
+        if sess.storage[(i)].key == k:
+            sess.storage[(i)] = BrKv(k, v)
+            return
+        i = i + 1
+    list_push(sess.storage, BrKv(k, v))
+
+fn _br_get_prof(&sess: BrSession, k: string) -> int:
+    i := 0
+    while i < list_size(sess.storage):
+        if sess.storage[(i)].key == k:
+            return to_int(sess.storage[(i)].val)
+        i = i + 1
+    return 0
 
 fn _br_sync_tab(&sess: BrSession):
     if sess.active_tab >= 0 and sess.active_tab < list_size(sess.tabs):
@@ -170,6 +196,7 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
     html := ""
     js_already_ran := 0
     js_timed_out := 0
+    t_net0 := sys_mono_ms()
     nav_tag := str(getpid())
     nav_hp := "/tmp/cb_nav_h_" + nav_tag + ".html"
     nav_mp := "/tmp/cb_nav_m_" + nav_tag + ".txt"
@@ -202,8 +229,10 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
     else:
         html = br_fetch_raw(&sess, url, "GET", "", &st, &fu)
 
+    t_net_ms := sys_mono_ms() - t_net0
+    t_js0 := sys_mono_ms()
     has_js := 1 if (sys_str_find_from(html, "<script", 0) >= 0 or sys_str_find_from(html, "<SCRIPT", 0) >= 0) else 0
-    if st[(0)] < 500 and html != "" and sys_arg_has("--no-js") == 0 and has_js != 0:
+    if st[(0)] < 500 and html != "" and sys_arg_has("--no-js") == 0 and has_js != 0 and string_length(html) <= 65536:
         jsp := "/tmp/cb_js_" + nav_tag + ".html"
         jsap := "/tmp/cb_js_api_" + nav_tag + ".txt"
         _ := write_text(jsp, "")
@@ -245,8 +274,14 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
             _mcp_unlink(jsp)
             _mcp_unlink(jsap)
 
+    t_js_ms := sys_mono_ms() - t_js0
+    t_p0 := sys_mono_ms()
     pg := br_parse_html(fu[(0)], st[(0)], html)
-    list_push(sess.net_logs, BrNetLog(fu[(0)], "GET", st[(0)], 1, string_length(html), "nav"))
+    t_parse_ms := sys_mono_ms() - t_p0
+    _br_set_prof(&sess, "__prof_net_ms", str(t_net_ms))
+    _br_set_prof(&sess, "__prof_js_ms", str(t_js_ms))
+    _br_set_prof(&sess, "__prof_parse_ms", str(t_parse_ms))
+    list_push(sess.net_logs, BrNetLog(fu[(0)], "GET", st[(0)], t_net_ms, string_length(html), "nav"))
     sess.last_engine = "pure-cluster"
     sess.fallback_reason = "js_budget_exceeded" if js_timed_out != 0 else ""
     br_index_page(&pg)
@@ -1374,7 +1409,7 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             if list_size(sess.net_logs) > 0:
                 ln_note := sess.net_logs[(list_size(sess.net_logs) - 1)].note
                 if ln_note != "": srv_s = ln_note
-            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"pure-cluster\",\"chromium_spawns\":0,\"es2023_vm\":true,\"canvas2d_pixel_buffer\":true,\"webgl_software_fb\":true,\"shadow_dom\":true,\"iframe_srcdoc\":true,\"observers\":true,\"last_navigate\":{\"url\":\"" + br_json_escape(sess.current.url) + "\",\"status\":" + str(sess.current.status) + ",\"content_bytes\":" + str(cb_len) + ",\"visible_text_bytes\":" + str(vtb) + ",\"js_budget_ms\":2000,\"truncated\":" + is_tr + ",\"server\":\"" + br_json_escape(srv_s) + "\",\"empty\":" + is_emp + ",\"error\":\"" + br_json_escape(err_s) + "\",\"fallback_reason\":\"" + br_json_escape(sess.fallback_reason) + "\"}}")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"pure-cluster\",\"chromium_spawns\":0,\"es2023_vm\":true,\"canvas2d_pixel_buffer\":true,\"webgl_software_fb\":true,\"shadow_dom\":true,\"iframe_srcdoc\":true,\"observers\":true,\"timings\":{\"net_ms\":" + str(_br_get_prof(&sess, "__prof_net_ms")) + ",\"js_ms\":" + str(_br_get_prof(&sess, "__prof_js_ms")) + ",\"parse_ms\":" + str(_br_get_prof(&sess, "__prof_parse_ms")) + "},\"last_navigate\":{\"url\":\"" + br_json_escape(sess.current.url) + "\",\"status\":" + str(sess.current.status) + ",\"content_bytes\":" + str(cb_len) + ",\"visible_text_bytes\":" + str(vtb) + ",\"js_budget_ms\":2000,\"truncated\":" + is_tr + ",\"server\":\"" + br_json_escape(srv_s) + "\",\"empty\":" + is_emp + ",\"error\":\"" + br_json_escape(err_s) + "\",\"fallback_reason\":\"" + br_json_escape(sess.fallback_reason) + "\"}}")
         if tname == "browser_checkpoint":
             cname := _mcp_json_get_str_from(req_line, "name", arg_pos)
             if cname == "": cname = "default"

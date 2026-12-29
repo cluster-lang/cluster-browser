@@ -74,11 +74,33 @@ fn _br_check_injection(txt: string, &warnings: vector[string]):
         list_push(warnings, "Hidden prompt-injection text stripped from page")
 
 fn br_json_escape(s: string) -> string:
-    out := sys_str_replace(s, "\\", "\\\\")
-    out = sys_str_replace(out, "\"", "\\\"")
-    out = sys_str_replace(out, "\n", "\\n")
-    out = sys_str_replace(out, "\r", "")
-    out = sys_str_replace(out, "\t", "\\t")
+    n := string_length(s)
+    if n == 0: return ""
+    buf := mem_alloc(n * 2 + 4)
+    o := 0
+    i := 0
+    while i < n:
+        b := byte_at(s, i) & 255
+        if b == 92:
+            ptr_write_u8(ptr_add(buf, o), 92); o = o + 1
+            ptr_write_u8(ptr_add(buf, o), 92); o = o + 1
+        elif b == 34:
+            ptr_write_u8(ptr_add(buf, o), 92); o = o + 1
+            ptr_write_u8(ptr_add(buf, o), 34); o = o + 1
+        elif b == 10:
+            ptr_write_u8(ptr_add(buf, o), 92); o = o + 1
+            ptr_write_u8(ptr_add(buf, o), 110); o = o + 1
+        elif b == 9:
+            ptr_write_u8(ptr_add(buf, o), 92); o = o + 1
+            ptr_write_u8(ptr_add(buf, o), 116); o = o + 1
+        elif b != 13:
+            if b < 32:
+                ptr_write_u8(ptr_add(buf, o), 32); o = o + 1
+            else:
+                ptr_write_u8(ptr_add(buf, o), b); o = o + 1
+        i = i + 1
+    out := str_from_parts(buf, o)
+    mem_free(buf)
     return out
 
 fn br_parse_html(url: string, status: int, html: string) -> BrPage:
@@ -102,7 +124,7 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
     if body_idx < 0: body_idx = sys_str_find_from(html, "<BODY", 0)
     if body_idx > 0 and n_full > 65536:
         pos = body_idx
-    n := pos + 131072
+    n := pos + 524288
     if n > n_full: n = n_full
     in_skip := 0
     skip_tag := ""
@@ -117,7 +139,7 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
     next_eid := 1
 
     while pos < n:
-        if string_length(md) > 24000 and list_size(elems) >= 400: break
+        if string_length(md) > 120000 and list_size(elems) >= 2500: break
         lt := sys_str_find_from(html, "<", pos)
         if lt < 0:
             txt := _br_collapse_ws(_br_decode_entities(substring(html, pos, n - pos)))

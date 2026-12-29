@@ -121,12 +121,12 @@ fn web_run_page_scripts(&sess: BrSession, url: string, raw_html: string) -> JsVm
     t_start := sys_mono_ms()
     ext_cnt := 0
     i := 0
-    while i < list_size(scripts) and vm.steps < vm.max_steps and (sys_mono_ms() - t_start) < 4000:
+    while i < list_size(scripts) and vm.steps < vm.max_steps and (sys_mono_ms() - t_start) < 250:
         snid := scripts[(i)]
         src_attr := dom_get_attr(&vm.dom, snid, "src")
         code := ""
         if src_attr != "":
-            if ext_cnt >= 4:
+            if ext_cnt >= 2 or (sys_mono_ms() - t_start) > 100 or string_length(raw_html) > 65536:
                 i = i + 1
                 continue
             ext_cnt = ext_cnt + 1
@@ -144,7 +144,7 @@ fn web_run_page_scripts(&sess: BrSession, url: string, raw_html: string) -> JsVm
                     if vm.dom.nodes[(ch[(ci)])].kind == "text":
                         code = code + vm.dom.nodes[(ch[(ci)])].text
                     ci = ci + 1
-        if sys_str_trim(code) != "":
+        if sys_str_trim(code) != "" and string_length(code) <= 16384:
             _ := js_eval(&vm, code)
         i = i + 1
     web_pump_event_loop(&vm, 64)

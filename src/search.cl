@@ -21,7 +21,8 @@ fn br_index_page(&pg: BrPage):
     if pg.url == "" or sys_str_starts(pg.url, "cluster://") != 0: return
     if pg.status >= 400: return
     ip := _br_index_path()
-    snippet := _br_clean_tsv(pg.markdown)
+    md_head := pg.markdown if string_length(pg.markdown) <= 800 else substring(pg.markdown, 0, 800)
+    snippet := _br_clean_tsv(md_head)
     if string_length(snippet) > 400:
         snippet = substring(snippet, 0, 400)
     row := _br_clean_tsv(pg.url) + "\t" + _br_clean_tsv(pg.title) + "\t" + snippet

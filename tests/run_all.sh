@@ -164,7 +164,7 @@ echo "$SEARCH_OUT" | grep -q "http://127.0.0.1:19411/page2"
 # 4b. Pure-Cluster Web UI serve test (no browser auto-launch)
 ./bin/cluster-browser serve http://127.0.0.1:19411/ --port 18955 --allow-localhost &
 UIPID=$!
-sleep 0.3
+for _ in 1 2 3 4 5 6 7 8 9 10; do curl -sf http://127.0.0.1:18955/ >/dev/null && break; sleep 0.2; done
 curl -s http://127.0.0.1:18955/ | grep -q "CLUSTER BROWSER"
 curl -s http://127.0.0.1:18955/api/state | grep -q "Cluster Home"
 curl -s http://127.0.0.1:18955/health | grep -q '"status":"ok"'
