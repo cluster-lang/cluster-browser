@@ -6,5 +6,6 @@ dist/
 *.tar.gz
 *.tmp
 *.png
+!assets/logo/**/*.png
 *.ppm
 *.pdf
