@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""50-site deterministic corpus (Categories A-G) for Chromium-Beat-03 CT1-CT5 & Speed Truth."""
+
+CORPUS = [
+    # Category A: Static/docs (12)
+    ("A", "/a01_wiki", "Wikipedia", "<html><head><title>Web Browser - Wikipedia</title></head><body><h1>Web browser</h1><p>A web browser is an application for accessing websites on the World Wide Web.</p></body></html>", ["Web browser", "World Wide Web"], False),
+    ("A", "/a02_mdn", "MDN Docs", "<html><head><title>Array.prototype.toSorted</title></head><body><h1>Array.prototype.toSorted()</h1><p>Returns a new array with the elements sorted in ascending order.</p></body></html>", ["toSorted", "ascending order"], False),
+    ("A", "/a03_blog", "Tech Blog", "<html><head><title>Pure Cluster Engine</title></head><body><article><h1>Pure Cluster Engine</h1><p>Zero foreign runtime dependencies for fast agent browsing.</p></article></body></html>", ["Pure Cluster Engine", "agent browsing"], False),
+    ("A", "/a04_spec", "W3C Spec", "<html><head><title>HTML Living Standard</title></head><body><h1>HTML Living Standard</h1><p>This specification defines the Document Object Model and parsing rules.</p></body></html>", ["HTML Living Standard", "Document Object Model"], False),
+    ("A", "/a05_hn_item", "HN Item", "<html><head><title>Ask HN: Fast Browsers</title></head><body><h1>Ask HN: Fast Browsers</h1><p>Comment: Native compiled engines avoid heavy multi-process startup.</p></body></html>", ["Fast Browsers", "Native compiled"], False),
+    ("A", "/a06_hn_front", "HN Front", "<html><head><title>Hacker News</title></head><body><h1>Hacker News</h1><ol><li><a href='/a05_hn_item'>Show HN: Cluster Browser</a></li><li><a href='/a01_wiki'>Web Architecture</a></li></ol></body></html>", ["Hacker News", "Cluster Browser"], False),
+    ("A", "/a07_gh_readme", "GitHub README", "<html><head><title>cluster-browser README</title></head><body><h1>cluster-browser</h1><p>100% Pure-Cluster MCP browser with 128 tools and zero Chromium.</p></body></html>", ["cluster-browser", "128 tools"], False),
+    ("A", "/a08_news", "News Article", "<html><head><title>Daily Tech Report</title></head><body><h1>AI Agents Adopt Native Browsers</h1><p>Sub-100ms page extraction cuts agent token latency dramatically.</p></body></html>", ["Native Browsers", "Sub-100ms"], False),
+    ("A", "/a09_paste", "Paste Page", "<html><head><title>Snippet #409</title></head><body><h1>Snippet #409</h1><pre>fn main() -> int: return 0</pre></body></html>", ["Snippet #409", "return 0"], False),
+    ("A", "/a10_landing", "Static Landing", "<html><head><title>Cluster Platform</title></head><body><h1>Build Faster With Cluster</h1><p>Deterministic memory safety and native LLVM codegen.</p></body></html>", ["Build Faster", "LLVM codegen"], False),
+    ("A", "/a11_help", "Help Center", "<html><head><title>FAQ & Troubleshooting</title></head><body><h1>Frequently Asked Questions</h1><p>Run cluster-browser doctor to verify self-tests.</p></body></html>", ["Frequently Asked Questions", "doctor"], False),
+    ("A", "/a12_changelog", "Changelog", "<html><head><title>Release Notes v1.0</title></head><body><h1>Changelog v1.0.0</h1><p>Added HTTP/2 framing, WebSocket, SSE, and Canvas2D pixel buffer.</p></body></html>", ["Changelog v1.0.0", "Canvas2D"], False),
+
+    # Category B: SPA (12)
+    ("B", "/b01_react", "React SPA", "<html><head><title>React App</title></head><body><div id='root'>Loading</div><script>setTimeout(()=>{const r=document.getElementById('root');r.innerHTML='<h2>React Hydrated</h2><p>Count=42</p>';},0);</script></body></html>", ["React Hydrated", "Count=42"], False),
+    ("B", "/b02_vue", "Vue SPA", "<html><head><title>Vue App</title></head><body><div id='app'></div><script>const items=['Alpha','Beta','Gamma'];document.getElementById('app').innerHTML='<h2>Vue List</h2><p>'+items.join(', ')+'</p>';</script></body></html>", ["Vue List", "Alpha, Beta, Gamma"], False),
+    ("B", "/b03_angular", "Angular SPA", "<html><head><title>Angular App</title></head><body><div id='ng'>boot</div><script>queueMicrotask(()=>{document.getElementById('ng').textContent='Angular Ready v19';});</script></body></html>", ["Angular Ready v19"], False),
+    ("B", "/b04_nextjs", "Next.js SSR+CSR", "<html><head><title>Next App</title></head><body><h1>Next SSR</h1><p id='hyd'>ssr</p><script>requestAnimationFrame(()=>{document.getElementById('hyd').textContent='Hydrated Next Client';});</script></body></html>", ["Next SSR", "Hydrated Next Client"], False),
+    ("B", "/b05_blog_hyd", "Hydrated Blog", "<html><head><title>Interactive Blog</title></head><body><h1>Post Title</h1><div id='c'></div><script>document.getElementById('c').insertAdjacentHTML('beforeend','<p>2 Comments Loaded</p>');</script></body></html>", ["Post Title", "2 Comments Loaded"], False),
+    ("B", "/b06_todo", "Todo SPA", "<html><head><title>Todo List</title></head><body><ul id='t'></ul><script>const todos=['Ship P0','Verify C1'];document.getElementById('t').innerHTML=todos.map(x=>'<li>'+x+'</li>').join('');</script></body></html>", ["Ship P0", "Verify C1"], False),
+    ("B", "/b07_dashboard", "XHR Dashboard", "<html><head><title>Metrics</title></head><body><h1>Dashboard</h1><p id='m'>...</p><script>const x=new XMLHttpRequest();x.open('GET','/api/metrics');x.onload=()=>{document.getElementById('m').textContent=x.responseText;};x.send('');</script></body></html>", ["Dashboard", "METRIC_P95_OK"], False),
+    ("B", "/b08_ecom", "E-Commerce SPA", "<html><head><title>Storefront</title></head><body><h1>Catalog</h1><div id='p'></div><script>const pr=[30,10,20].toSorted((a,b)=>a-b);document.getElementById('p').textContent='MinPrice='+pr[0];</script></body></html>", ["Catalog", "MinPrice=10"], False),
+    ("B", "/b09_chat", "Chat SPA", "<html><head><title>Chat Room</title></head><body><div id='chat'></div><script>Promise.resolve('AgentConnected').then(m=>{document.getElementById('chat').textContent=m;});</script></body></html>", ["AgentConnected"], False),
+    ("B", "/b10_map", "Map Coords SPA", "<html><head><title>Map Viewer</title></head><body><div id='loc'></div><script>const c=structuredClone({lat:28,lon:77});document.getElementById('loc').textContent='Coords:'+c.lat+','+c.lon;</script></body></html>", ["Coords:28,77"], False),
+    ("B", "/b11_state", "State Store SPA", "<html><head><title>State Store</title></head><body><div id='st'></div><script>const g=Object.groupBy([{t:'a',v:1},{t:'b',v:2}],x=>x.t);document.getElementById('st').textContent='Groups='+Object.keys(g).length;</script></body></html>", ["Groups=2"], False),
+    ("B", "/b12_router", "Router SPA", "<html><head><title>SPA Router</title></head><body><div id='view'></div><script>history.pushState({},'','/dashboard');document.getElementById('view').textContent='RouteActive';</script></body></html>", ["RouteActive"], False),
+
+    # Category C: Forms/interactive (8)
+    ("C", "/c01_signup", "Signup Form", "<html><head><title>Signup</title></head><body><h1>Create Account</h1><form action='/done'><input name='user' value='ada'/><button>Register</button></form></body></html>", ["Create Account", "Register"], False),
+    ("C", "/c02_search", "Search Results", "<html><head><title>Search</title></head><body><h1>Search Results</h1><form action='/search'><input name='q' value='cluster'/></form><p>Found 12 matching documents.</p></body></html>", ["Search Results", "12 matching"], False),
+    ("C", "/c03_wizard", "Wizard Form", "<html><head><title>Step 2</title></head><body><h1>Onboarding Wizard</h1><p id='step'></p><script>const fd=new FormData();fd.append('step','Step2Complete');document.getElementById('step').textContent=fd.get('step');</script></body></html>", ["Onboarding Wizard", "Step2Complete"], False),
+    ("C", "/c04_oauth", "OAuth Login", "<html><head><title>Authorize App</title></head><body><h1>Authorize Cluster Client</h1><form method='post' action='/oauth'><button>Allow Access</button></form></body></html>", ["Authorize Cluster Client", "Allow Access"], False),
+    ("C", "/c05_pagination", "Pagination", "<html><head><title>Page 1 of 5</title></head><body><h1>Directory</h1><p>Showing items 1-20</p><a href='/c05_pagination?p=2'>Next Page</a></body></html>", ["Directory", "Next Page"], False),
+    ("C", "/c06_infscroll", "Infinite Scroll", "<html><head><title>Feed</title></head><body><div id='feed'>wait</div><script>const io=new IntersectionObserver(e=>{if(e[0].isIntersecting)document.getElementById('feed').textContent='LoadedMoreItems';});io.observe(document.getElementById('feed'));</script></body></html>", ["LoadedMoreItems"], False),
+    ("C", "/c07_dnd", "Drag Drop List", "<html><head><title>Kanban</title></head><body><h1>Kanban Board</h1><ul><li draggable='true'>Task Alpha</li><li draggable='true'>Task Beta</li></ul></body></html>", ["Kanban Board", "Task Alpha"], False),
+    ("C", "/c08_editor", "Contenteditable", "<html><head><title>Rich Editor</title></head><body><h1>Document Editor</h1><div contenteditable='true'>Editable draft paragraph ready.</div></body></html>", ["Document Editor", "Editable draft"], False),
+
+    # Category D: Canvas/WebGL (6)
+    ("D", "/d01_game", "Canvas Game", "<html><head><title>Canvas Game</title></head><body><canvas id='cv'></canvas><p id='g'></p><script>const x=document.getElementById('cv').getContext('2d');x.fillStyle='red';x.fillRect(0,0,8,8);document.getElementById('g').textContent='SPRITE_R='+x.getImageData(0,0,8,8).data[0];</script></body></html>", ["SPRITE_R=255"], False),
+    ("D", "/d02_chart", "Canvas Chart", "<html><head><title>Chart 2D</title></head><body><canvas id='ch'></canvas><p id='m'></p><script>const x=document.getElementById('ch').getContext('2d');document.getElementById('m').textContent='BAR_W='+x.measureText('Sales').width;</script></body></html>", ["BAR_W=40"], False),
+    ("D", "/d03_webgl", "WebGL Demo", "<html><head><title>WebGL Scene</title></head><body><canvas id='gl'></canvas><p id='gp'></p><script>const g=document.getElementById('gl').getContext('webgl');g.clearColor(0,1,0,1);g.clear(16384);const a=[0,0,0,0];g.readPixels(0,0,1,1,6408,5121,a);document.getElementById('gp').textContent='GL_G='+a[1];</script></body></html>", ["GL_G=255"], False),
+    ("D", "/d04_imgedit", "Image Editor", "<html><head><title>Pixel Editor</title></head><body><canvas id='ie'></canvas><p id='ip'></p><script>const x=document.getElementById('ie').getContext('2d');x.fillStyle='blue';x.fillRect(0,0,4,4);document.getElementById('ip').textContent='BLUE='+x.getImageData(0,0,4,4).data[2];</script></body></html>", ["BLUE=255"], False),
+    ("D", "/d05_particles", "Particle Canvas", "<html><head><title>Particles</title></head><body><canvas id='pt'></canvas><p id='pp'></p><script>requestAnimationFrame(()=>{const x=document.getElementById('pt').getContext('2d');x.fillStyle='white';x.fillRect(0,0,4,4);document.getElementById('pp').textContent='PARTICLES_OK';});</script></body></html>", ["PARTICLES_OK"], False),
+    ("D", "/d06_text", "Canvas Text", "<html><head><title>Canvas Typography</title></head><body><canvas id='ct'></canvas><p id='tp'></p><script>const x=document.getElementById('ct').getContext('2d');document.getElementById('tp').textContent='TEXT_W='+x.measureText('Cluster').width;</script></body></html>", ["TEXT_W=56"], False),
+
+    # Category E: Frames/shadow (6)
+    ("E", "/e01_srcdoc", "Srcdoc Iframe", "<html><head><title>Iframe App</title></head><body><iframe srcdoc='FrameOK'></iframe><p>ParentFrameReady</p></body></html>", ["ParentFrameReady"], False),
+    ("E", "/e02_shadow", "Shadow DOM", "<html><head><title>Shadow Root</title></head><body><div id='s'></div><p id='out'></p><script>const sr=document.getElementById('s').attachShadow({mode:'open'});sr.textContent='ShadowDOMOK';document.getElementById('out').textContent=document.getElementById('s').shadowRoot.textContent;</script></body></html>", ["ShadowDOMOK"], False),
+    ("E", "/e03_webcomp", "Web Component", "<html><head><title>Web Component</title></head><body><div id='wc'></div><p id='wo'></p><script>const el=document.getElementById('wc');const r=el.attachShadow({mode:'open'});r.textContent='ComponentMounted';document.getElementById('wo').textContent=r.textContent;</script></body></html>", ["ComponentMounted"], False),
+    ("E", "/e04_xorigin", "Cross-Origin Embed", "<html><head><title>Embed Host</title></head><body><h1>Host Widget</h1><iframe src='/a01_wiki'></iframe><p>EmbedHostVisible</p></body></html>", ["Host Widget", "EmbedHostVisible"], False),
+    ("E", "/e05_nested", "Nested Iframe", "<html><head><title>Nested Frame</title></head><body><h1>Outer Document</h1><iframe srcdoc='Inner'></iframe><p>NestedReady</p></body></html>", ["Outer Document", "NestedReady"], False),
+    ("E", "/e06_shadow_form", "Shadow Form", "<html><head><title>Shadow Form</title></head><body><div id='sf'></div><p>ShadowFormHost</p><script>const r=document.getElementById('sf').attachShadow({mode:'open'});r.textContent='InnerInput';</script></body></html>", ["ShadowFormHost"], False),
+
+    # Category F: Video/audio/media (3)
+    ("F", "/f01_video", "Video Element", "<html><head><title>Video Player</title></head><body><h1>Cluster Demo Video</h1><video controls poster='thumb.png'><source src='demo.mp4'/>Browser supports HTML5 video stream.</video></body></html>", ["Cluster Demo Video", "HTML5 video stream"], False),
+    ("F", "/f02_audio", "Audio Element", "<html><head><title>Podcast Episode</title></head><body><h1>Episode 12: Native Browsers</h1><audio controls><source src='ep12.mp3'/>Listen to Episode 12 audio.</audio></body></html>", ["Episode 12", "Listen to Episode 12"], False),
+    ("F", "/f03_hls", "HLS Stream", "<html><head><title>Live Stream</title></head><body><h1>Live Keynote Stream</h1><video controls><source src='live.m3u8'/>HLS live keynote stream active.</video></body></html>", ["Live Keynote Stream", "HLS live"], False),
+
+    # Category G: Anti-bot/hard (3) — C5 requires explicit BOT_CHALLENGE flagging, never silent empty
+    ("G", "/g01_reddit", "Reddit Shell", "<html><head><title>Reddit</title></head><body><shreddit-app></shreddit-app></body></html>", [], True),
+    ("G", "/g02_cloudflare", "Cloudflare Challenge", "<html><head><title>Just a moment...</title></head><body><p>Checking your browser before accessing.</p></body></html>", [], True),
+    ("G", "/g03_captcha", "CAPTCHA Gate", "<html><head><title>Attention Required! | Cloudflare</title></head><body><div id='cf-browser-verification'>Enable JavaScript and cookies to continue</div></body></html>", [], True),
+]
+
+API_ENDPOINTS = {
+    "/api/metrics": "METRIC_P95_OK",
+    "/api/data": "XHR_OK_99",
+}

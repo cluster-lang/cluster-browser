@@ -1,0 +1,15 @@
+{
+  "category": "C",
+  "path": "/c04_oauth",
+  "label": "OAuth Login",
+  "title": "Authorize App",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "authorize",
+    "cluster",
+    "client",
+    "allow",
+    "access"
+  ],
+  "text_sha256": "4b22dd2c4c9297fa70ec4ad00481324de88a50d8588ce0e4f90f2c1cff662aa1"
+}

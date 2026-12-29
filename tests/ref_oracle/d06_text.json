@@ -1,0 +1,12 @@
+{
+  "category": "D",
+  "path": "/d06_text",
+  "label": "Canvas Text",
+  "title": "Canvas Typography",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "text_w",
+    "56"
+  ],
+  "text_sha256": "3a4ce90296cd9c1db6ea593ddccab937b24e74f4011a6be6832757d8a528f89c"
+}

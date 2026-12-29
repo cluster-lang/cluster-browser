@@ -1,0 +1,14 @@
+{
+  "category": "B",
+  "path": "/b04_nextjs",
+  "label": "Next.js SSR+CSR",
+  "title": "Next App",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "next",
+    "ssr",
+    "hydrated",
+    "client"
+  ],
+  "text_sha256": "7222f9fab622abf30f16b0d1b8dac6ec0f4b96d7070bbe89ccf221a2d852acc5"
+}

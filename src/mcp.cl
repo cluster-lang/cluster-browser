@@ -127,6 +127,28 @@ fn br_new_session() -> BrSession:
         "", "", "", 2097152, "fast", "fast", ""
     )
 
+fn _br_meaningful_text_bytes(md: string) -> int:
+    n := string_length(md)
+    cnt := 0
+    i := 0
+    while i < n:
+        b := byte_at(md, i) & 255
+        if (b >= 48 and b <= 57) or (b >= 65 and b <= 90) or (b >= 97 and b <= 122) or b >= 128:
+            cnt = cnt + 1
+        i = i + 1
+    return cnt
+
+fn _br_detect_bot_challenge(raw_html: string, md: string) -> string:
+    low := sys_str_lower(raw_html)
+    if sys_str_find_from(low, "cf-browser-verification", 0) >= 0: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "checking your browser", 0) >= 0: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "enable javascript and cookies to continue", 0) >= 0: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "attention required! | cloudflare", 0) >= 0: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "just a moment...", 0) >= 0 and _br_meaningful_text_bytes(md) < 80: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "challenges.cloudflare.com/turnstile", 0) >= 0 and _br_meaningful_text_bytes(md) < 80: return "BOT_CHALLENGE"
+    if sys_str_find_from(low, "shreddit-app", 0) >= 0 and _br_meaningful_text_bytes(md) < 24: return "BOT_CHALLENGE"
+    return ""
+
 fn _br_sync_tab(&sess: BrSession):
     if sess.active_tab >= 0 and sess.active_tab < list_size(sess.tabs):
         sess.tabs[(sess.active_tab)] = BrTab(sess.active_tab, sess.current, sess.history, sess.forward_stack)
@@ -1341,9 +1363,18 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             return _mcp_tool_text(id_raw, "{\"ok\":" + ("true" if parse_ok != 0 else "false") + ",\"version\":\"1.0.0\",\"pure_cluster_only\":true,\"chromium_dependency\":false,\"engine_mode\":\"" + br_json_escape(sess.engine_mode) + "\",\"last_engine\":\"" + br_json_escape(sess.last_engine) + "\",\"self_test_parse\":" + ("true" if parse_ok != 0 else "false") + ",\"tabs\":" + str(list_size(sess.tabs)) + "}")
         if tname == "browser_engine_report":
             cb_len := string_length(sess.current.markdown)
-            is_emp := "true" if (cb_len == 0 or sess.current.status >= 500 or sess.current.status == 0) else "false"
+            vtb := _br_meaningful_text_bytes(sess.current.markdown)
+            bot_err := _br_detect_bot_challenge(sess.current.raw_html, sess.current.markdown)
+            err_s := bot_err
+            if err_s == "" and sess.fallback_reason != "": err_s = sess.fallback_reason
+            if err_s == "" and sess.current.status >= 400: err_s = "http_" + str(sess.current.status)
+            is_emp := "true" if (vtb < 3 or sess.current.status >= 500 or sess.current.status == 0 or bot_err == "BOT_CHALLENGE") else "false"
             is_tr := "true" if sess.fallback_reason == "js_budget_exceeded" else "false"
-            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"pure-cluster\",\"chromium_spawns\":0,\"es2023_vm\":true,\"canvas2d_pixel_buffer\":true,\"webgl_software_fb\":true,\"shadow_dom\":true,\"iframe_srcdoc\":true,\"observers\":true,\"last_navigate\":{\"url\":\"" + br_json_escape(sess.current.url) + "\",\"status\":" + str(sess.current.status) + ",\"content_bytes\":" + str(cb_len) + ",\"empty\":" + is_emp + ",\"truncated\":" + is_tr + ",\"fallback_reason\":\"" + br_json_escape(sess.fallback_reason) + "\"}}")
+            srv_s := "pure-cluster/1.0"
+            if list_size(sess.net_logs) > 0:
+                ln_note := sess.net_logs[(list_size(sess.net_logs) - 1)].note
+                if ln_note != "": srv_s = ln_note
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"pure-cluster\",\"chromium_spawns\":0,\"es2023_vm\":true,\"canvas2d_pixel_buffer\":true,\"webgl_software_fb\":true,\"shadow_dom\":true,\"iframe_srcdoc\":true,\"observers\":true,\"last_navigate\":{\"url\":\"" + br_json_escape(sess.current.url) + "\",\"status\":" + str(sess.current.status) + ",\"content_bytes\":" + str(cb_len) + ",\"visible_text_bytes\":" + str(vtb) + ",\"js_budget_ms\":2000,\"truncated\":" + is_tr + ",\"server\":\"" + br_json_escape(srv_s) + "\",\"empty\":" + is_emp + ",\"error\":\"" + br_json_escape(err_s) + "\",\"fallback_reason\":\"" + br_json_escape(sess.fallback_reason) + "\"}}")
         if tname == "browser_checkpoint":
             cname := _mcp_json_get_str_from(req_line, "name", arg_pos)
             if cname == "": cname = "default"

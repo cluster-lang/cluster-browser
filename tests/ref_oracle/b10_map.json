@@ -1,0 +1,13 @@
+{
+  "category": "B",
+  "path": "/b10_map",
+  "label": "Map Coords SPA",
+  "title": "Map Viewer",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "coords",
+    "28",
+    "77"
+  ],
+  "text_sha256": "72b22aa5fcc90e71a64aa8868817aec8b69d2bc25df7ddfe810ffe83cb171c9c"
+}

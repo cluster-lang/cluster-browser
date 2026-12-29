@@ -1,0 +1,15 @@
+{
+  "category": "F",
+  "path": "/f01_video",
+  "label": "Video Element",
+  "title": "Video Player",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "cluster",
+    "demo",
+    "video",
+    "html5",
+    "stream"
+  ],
+  "text_sha256": "fec3520e47fc72cadc57612b1e1419ba4f745b13c4593c6716225de336179351"
+}

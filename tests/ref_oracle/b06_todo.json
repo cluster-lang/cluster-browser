@@ -1,0 +1,14 @@
+{
+  "category": "B",
+  "path": "/b06_todo",
+  "label": "Todo SPA",
+  "title": "Todo List",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "ship",
+    "p0",
+    "verify",
+    "c1"
+  ],
+  "text_sha256": "2ad2a87b734c93e0cfa666a4b426ae1649e9e7dc78e89dc72e759514323788b5"
+}

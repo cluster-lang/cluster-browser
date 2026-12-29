@@ -1,0 +1,13 @@
+{
+  "category": "B",
+  "path": "/b08_ecom",
+  "label": "E-Commerce SPA",
+  "title": "Storefront",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "catalog",
+    "minprice",
+    "10"
+  ],
+  "text_sha256": "e369625a804cd43def24a9a8018e1f11e6944b7e74b69487a4dbf9bf71360bf5"
+}

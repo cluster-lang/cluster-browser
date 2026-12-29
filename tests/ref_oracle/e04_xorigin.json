@@ -1,0 +1,13 @@
+{
+  "category": "E",
+  "path": "/e04_xorigin",
+  "label": "Cross-Origin Embed",
+  "title": "Embed Host",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "host",
+    "widget",
+    "embedhostvisible"
+  ],
+  "text_sha256": "e38a081c6e2137ffcb5be9350585c9363d38ed191623d1e002e254d15ac185f6"
+}

@@ -1,0 +1,12 @@
+{
+  "category": "B",
+  "path": "/b07_dashboard",
+  "label": "XHR Dashboard",
+  "title": "Metrics",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "dashboard",
+    "metric_p95_ok"
+  ],
+  "text_sha256": "8ae896fb908912dbe0c81722915a3f686e4f2eddf65c50b1541336828fc81772"
+}

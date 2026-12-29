@@ -1,0 +1,11 @@
+{
+  "category": "B",
+  "path": "/b12_router",
+  "label": "Router SPA",
+  "title": "SPA Router",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "routeactive"
+  ],
+  "text_sha256": "a6c55edeb753360d83589446b50039bdd58e68a1093769e9310097d2e06304ea"
+}

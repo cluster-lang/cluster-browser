@@ -1,0 +1,14 @@
+{
+  "category": "C",
+  "path": "/c08_editor",
+  "label": "Contenteditable",
+  "title": "Rich Editor",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "document",
+    "editor",
+    "editable",
+    "draft"
+  ],
+  "text_sha256": "8de924fd2bb7dec37577a123fa2c5bcb9fa46d1f61594195fc18be688fcefacd"
+}

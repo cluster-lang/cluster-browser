@@ -1,0 +1,14 @@
+{
+  "category": "F",
+  "path": "/f03_hls",
+  "label": "HLS Stream",
+  "title": "Live Stream",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "live",
+    "keynote",
+    "stream",
+    "hls"
+  ],
+  "text_sha256": "2cb6b1f8f8a52f48946bd0e79392b1ac1ae6f9abb44654067ebabab2054caa2f"
+}

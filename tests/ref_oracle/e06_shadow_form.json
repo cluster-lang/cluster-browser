@@ -1,0 +1,11 @@
+{
+  "category": "E",
+  "path": "/e06_shadow_form",
+  "label": "Shadow Form",
+  "title": "Shadow Form",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "shadowformhost"
+  ],
+  "text_sha256": "e78387aed9e2e61712ed3747413d89bedfed8f3bd9da380123fe9cf45650ff3b"
+}

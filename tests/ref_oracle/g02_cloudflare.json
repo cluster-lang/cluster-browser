@@ -1,0 +1,17 @@
+{
+  "category": "G",
+  "path": "/g02_cloudflare",
+  "label": "Cloudflare Challenge",
+  "title": "Just a moment...",
+  "bot_challenge": true,
+  "tokens_top_k": [
+    "just",
+    "moment",
+    "checking",
+    "your",
+    "browser",
+    "before",
+    "accessing"
+  ],
+  "text_sha256": "2f0552fc95faac9e7adcadfe33894e4052cd5ff411fe34e1b78a62740214ec86"
+}

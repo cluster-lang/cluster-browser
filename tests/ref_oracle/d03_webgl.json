@@ -1,0 +1,12 @@
+{
+  "category": "D",
+  "path": "/d03_webgl",
+  "label": "WebGL Demo",
+  "title": "WebGL Scene",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "gl_g",
+    "255"
+  ],
+  "text_sha256": "60258de4572d6d7ecd17b70e342a6704e3ff7ac9a7200f45a80e0cbfc2987eab"
+}

@@ -1,0 +1,12 @@
+{
+  "category": "D",
+  "path": "/d01_game",
+  "label": "Canvas Game",
+  "title": "Canvas Game",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "sprite_r",
+    "255"
+  ],
+  "text_sha256": "9336e5dab1631fd99486619e783b1373e624c0f1b1d8cb6f0d9a6507e3976f91"
+}

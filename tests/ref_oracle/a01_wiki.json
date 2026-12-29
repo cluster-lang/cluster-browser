@@ -1,0 +1,14 @@
+{
+  "category": "A",
+  "path": "/a01_wiki",
+  "label": "Wikipedia",
+  "title": "Web Browser - Wikipedia",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "web",
+    "browser",
+    "world",
+    "wide"
+  ],
+  "text_sha256": "589e5a711b34ce01a1208e5bbd1ad83e5cc9cfde7bc1fbe9a430c11e5974a9e3"
+}

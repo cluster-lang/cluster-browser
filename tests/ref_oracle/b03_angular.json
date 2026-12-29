@@ -1,0 +1,13 @@
+{
+  "category": "B",
+  "path": "/b03_angular",
+  "label": "Angular SPA",
+  "title": "Angular App",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "angular",
+    "ready",
+    "v19"
+  ],
+  "text_sha256": "9a04ff8669d7187bd90410669c685fd9548e8251d1c0a276d8262acc179bd824"
+}

@@ -1,0 +1,13 @@
+{
+  "category": "A",
+  "path": "/a02_mdn",
+  "label": "MDN Docs",
+  "title": "Array.prototype.toSorted",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "tosorted",
+    "ascending",
+    "order"
+  ],
+  "text_sha256": "bafd002607fc7219af44e092add360d7ff6bb10b0ce21d6d6dbdf082858438c6"
+}

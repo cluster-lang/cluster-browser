@@ -1,0 +1,11 @@
+{
+  "category": "E",
+  "path": "/e03_webcomp",
+  "label": "Web Component",
+  "title": "Web Component",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "componentmounted"
+  ],
+  "text_sha256": "4b1562237d323d3b2d971f316776e4b9b146ed98c7acc8c24cb9fbd63eb2836a"
+}

@@ -1,0 +1,14 @@
+{
+  "category": "B",
+  "path": "/b01_react",
+  "label": "React SPA",
+  "title": "React App",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "react",
+    "hydrated",
+    "count",
+    "42"
+  ],
+  "text_sha256": "ccb5841875ca1737f579c9196145301b6b744f888f6676fa6b63960b29a0b1f1"
+}

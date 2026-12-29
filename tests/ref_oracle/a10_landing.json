@@ -1,0 +1,14 @@
+{
+  "category": "A",
+  "path": "/a10_landing",
+  "label": "Static Landing",
+  "title": "Cluster Platform",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "build",
+    "faster",
+    "llvm",
+    "codegen"
+  ],
+  "text_sha256": "dcca2c292257b08bc9626c129008de777dac14cea8f6aedf2ff91bc195f499f9"
+}

@@ -1,0 +1,11 @@
+{
+  "category": "E",
+  "path": "/e02_shadow",
+  "label": "Shadow DOM",
+  "title": "Shadow Root",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "shadowdomok"
+  ],
+  "text_sha256": "05ddf4184cd277550f137dd441b4468dae3bd5f3818c0437d0dcf496255198a9"
+}

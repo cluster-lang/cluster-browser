@@ -1,0 +1,16 @@
+{
+  "category": "A",
+  "path": "/a04_spec",
+  "label": "W3C Spec",
+  "title": "HTML Living Standard",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "html",
+    "living",
+    "standard",
+    "document",
+    "object",
+    "model"
+  ],
+  "text_sha256": "038f6aa49dc764800c7d6dbb9ef8a2bf686d72aa3e6e45a4e6a81b50f04051fd"
+}

@@ -1,0 +1,11 @@
+{
+  "category": "E",
+  "path": "/e01_srcdoc",
+  "label": "Srcdoc Iframe",
+  "title": "Iframe App",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "parentframeready"
+  ],
+  "text_sha256": "4048eb63f340b5a32c537d42dea15b0b4626d47afb62b3d5d33525b2a83da21b"
+}

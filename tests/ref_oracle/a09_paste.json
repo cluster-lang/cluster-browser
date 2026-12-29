@@ -1,0 +1,13 @@
+{
+  "category": "A",
+  "path": "/a09_paste",
+  "label": "Paste Page",
+  "title": "Snippet #409",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "snippet",
+    "409",
+    "return"
+  ],
+  "text_sha256": "0032cb4bfcbff2e9cf33f87bcf05ac4ce2f1a62708a0e3762964cc1a1bf055e2"
+}

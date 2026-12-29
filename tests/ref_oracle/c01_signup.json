@@ -1,0 +1,13 @@
+{
+  "category": "C",
+  "path": "/c01_signup",
+  "label": "Signup Form",
+  "title": "Signup",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "create",
+    "account",
+    "register"
+  ],
+  "text_sha256": "afc3676e4cf91a76e54d91f10cf9a8aa1e3d29d0b4410bc7ec70b91a5507399b"
+}

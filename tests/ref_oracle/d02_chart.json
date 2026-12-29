@@ -1,0 +1,12 @@
+{
+  "category": "D",
+  "path": "/d02_chart",
+  "label": "Canvas Chart",
+  "title": "Chart 2D",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "bar_w",
+    "40"
+  ],
+  "text_sha256": "1e45a4053946ec39021d822155886e173ec5ba8d271028f384fdc4d385304d87"
+}

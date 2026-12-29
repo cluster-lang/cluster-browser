@@ -1,0 +1,15 @@
+{
+  "category": "B",
+  "path": "/b02_vue",
+  "label": "Vue SPA",
+  "title": "Vue App",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "vue",
+    "list",
+    "alpha",
+    "beta",
+    "gamma"
+  ],
+  "text_sha256": "f477bdeef3c7050590d0035faf9da34610f8e71a128ac77d3ba269adb960753a"
+}

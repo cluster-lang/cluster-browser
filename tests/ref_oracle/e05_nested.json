@@ -1,0 +1,13 @@
+{
+  "category": "E",
+  "path": "/e05_nested",
+  "label": "Nested Iframe",
+  "title": "Nested Frame",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "outer",
+    "document",
+    "nestedready"
+  ],
+  "text_sha256": "55a5efeeef111b2e28d4afeae54a309364dc1393b0fc49dad7d4953e62057958"
+}

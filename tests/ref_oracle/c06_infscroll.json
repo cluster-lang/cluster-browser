@@ -1,0 +1,11 @@
+{
+  "category": "C",
+  "path": "/c06_infscroll",
+  "label": "Infinite Scroll",
+  "title": "Feed",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "loadedmoreitems"
+  ],
+  "text_sha256": "4e95c977d87d06143f44fc3e4f022b53e07d4ca0323255e576aa3da166d0ce8e"
+}

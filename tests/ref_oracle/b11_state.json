@@ -1,0 +1,11 @@
+{
+  "category": "B",
+  "path": "/b11_state",
+  "label": "State Store SPA",
+  "title": "State Store",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "groups"
+  ],
+  "text_sha256": "4ed379d418bb86290a01117e9ceb0debffc4d1b7087db6c04882fbc4e50132f4"
+}

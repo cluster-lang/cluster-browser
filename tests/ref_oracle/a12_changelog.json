@@ -1,0 +1,13 @@
+{
+  "category": "A",
+  "path": "/a12_changelog",
+  "label": "Changelog",
+  "title": "Release Notes v1.0",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "changelog",
+    "v1",
+    "canvas2d"
+  ],
+  "text_sha256": "c5b1829ef85842bf055a6b273862d665bef0590fb2cca1bf54bbe974925d4c47"
+}

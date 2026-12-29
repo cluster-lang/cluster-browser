@@ -1,0 +1,14 @@
+{
+  "category": "A",
+  "path": "/a05_hn_item",
+  "label": "HN Item",
+  "title": "Ask HN: Fast Browsers",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "fast",
+    "browsers",
+    "native",
+    "compiled"
+  ],
+  "text_sha256": "b62ef1a332773ebb18074f6decda5831fc5fd81874f10d0d7bb59644b95df620"
+}

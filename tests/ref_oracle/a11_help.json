@@ -1,0 +1,14 @@
+{
+  "category": "A",
+  "path": "/a11_help",
+  "label": "Help Center",
+  "title": "FAQ & Troubleshooting",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "frequently",
+    "asked",
+    "questions",
+    "doctor"
+  ],
+  "text_sha256": "42a24a26e85ea35caf3a47a65e3f60022e2f49473d807686801e1f896293bbe1"
+}

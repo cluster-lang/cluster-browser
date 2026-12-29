@@ -1,0 +1,13 @@
+{
+  "category": "C",
+  "path": "/c03_wizard",
+  "label": "Wizard Form",
+  "title": "Step 2",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "onboarding",
+    "wizard",
+    "step2complete"
+  ],
+  "text_sha256": "99002ba0158e20f5fc326fb09f4f1f9d530a8f6e44033aae2c7d33da7c349660"
+}

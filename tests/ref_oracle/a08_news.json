@@ -1,0 +1,14 @@
+{
+  "category": "A",
+  "path": "/a08_news",
+  "label": "News Article",
+  "title": "Daily Tech Report",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "native",
+    "browsers",
+    "sub",
+    "100ms"
+  ],
+  "text_sha256": "32a5bb6d0dbc1ee1c968a6475f99583f89b014e47e06f90ccca158723523ab34"
+}

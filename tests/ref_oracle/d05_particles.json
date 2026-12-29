@@ -1,0 +1,11 @@
+{
+  "category": "D",
+  "path": "/d05_particles",
+  "label": "Particle Canvas",
+  "title": "Particles",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "particles_ok"
+  ],
+  "text_sha256": "e63a094bfde47d3db032c6068385e365c04bc44d835c9921480cb5d352d3c600"
+}

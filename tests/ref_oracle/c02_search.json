@@ -1,0 +1,14 @@
+{
+  "category": "C",
+  "path": "/c02_search",
+  "label": "Search Results",
+  "title": "Search",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "search",
+    "results",
+    "12",
+    "matching"
+  ],
+  "text_sha256": "0593fdb6b7ed025341570ad38db75251fbed699e6f893cc0f13f2bfe823c8b92"
+}

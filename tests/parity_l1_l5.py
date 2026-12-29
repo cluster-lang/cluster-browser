@@ -26,6 +26,12 @@ assert ev('const io=new IntersectionObserver(()=>{}); const ro=new ResizeObserve
 assert ev('const d=document.createElement("div"); const sr=d.attachShadow({mode:"open"}); sr.textContent="ShadowOK"; d.shadowRoot.textContent') == "ShadowOK"
 assert ev('document.querySelector("iframe").contentDocument.textContent', '<iframe srcdoc="FrameOK"></iframe>') == "FrameOK"
 assert ev('const im=new Image(); im.complete') == "true"
+assert ev('[3,1,2].toSorted((a,b)=>a-b).join(",")') == "1,2,3"
+assert ev('[1,2,3].toReversed().join(",")') == "3,2,1"
+assert ev('Object.keys(Object.groupBy([{k:"a"},{k:"b"}],x=>x.k)).length') == "2"
+assert ev('new WeakRef({v:42}).deref().v') == "42"
+assert ev('new URLSearchParams("?a=7&b=9").get("a")') == "7"
+assert ev('document.createElement("canvas").getContext("2d").measureText("abc").width') == "24"
 
 # L2: Real Canvas2D pixel buffer & WebGL software framebuffer
 assert ev('const c=document.createElement("canvas"); const x=c.getContext("2d"); x.fillStyle="red"; x.fillRect(0,0,10,10); x.getImageData(0,0,10,10).data[0]') == "255"

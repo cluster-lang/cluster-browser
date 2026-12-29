@@ -1,0 +1,14 @@
+{
+  "category": "A",
+  "path": "/a07_gh_readme",
+  "label": "GitHub README",
+  "title": "cluster-browser README",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "cluster",
+    "browser",
+    "128",
+    "tools"
+  ],
+  "text_sha256": "0f1cdd04612a58c2c6838aacf190dc0bb61eee530baa2e77e6e800b5a16fa791"
+}

@@ -1,0 +1,15 @@
+{
+  "category": "A",
+  "path": "/a03_blog",
+  "label": "Tech Blog",
+  "title": "Pure Cluster Engine",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "pure",
+    "cluster",
+    "engine",
+    "agent",
+    "browsing"
+  ],
+  "text_sha256": "f38e65dbe12cf7addff82ecbb1832ba529e2708a20580b1772088fc8616edb80"
+}

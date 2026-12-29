@@ -257,6 +257,8 @@ fn js_obj_get(&vm: JsVm, obj: JsVal, k: string) -> JsVal:
         if k == "some": return js_native("arr.some", obj.ref_id)
         if k == "every": return js_native("arr.every", obj.ref_id)
         if k == "reverse": return js_native("arr.reverse", obj.ref_id)
+        if k == "toReversed": return js_native("arr.toReversed", obj.ref_id)
+        if k == "toSorted": return js_native("arr.toSorted", obj.ref_id)
         if k == "flat": return js_native("arr.flat", obj.ref_id)
         if k == "slice": return js_native("arr.slice", obj.ref_id)
         if k == "includes": return js_native("arr.includes", obj.ref_id)
@@ -414,6 +416,7 @@ fn js_new_vm() -> JsVm:
     js_obj_set(&vm, objo, "values", js_native("Object.values", 0))
     js_obj_set(&vm, objo, "entries", js_native("Object.entries", 0))
     js_obj_set(&vm, objo, "assign", js_native("Object.assign", 0))
+    js_obj_set(&vm, objo, "groupBy", js_native("Object.groupBy", 0))
     js_env_def(&vm, vm.global_env, "Object", objo)
 
     arro := js_new_obj(&vm, -1)
@@ -751,6 +754,21 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
                     list_push(vm.arrs[(out.ref_id)].items, js_str(ks[(i)]))
                     i = i + 1
             return out
+        if nm == "Object.groupBy":
+            gobj := js_new_obj(&vm, -1)
+            if a0.kind == "arr":
+                items := vm.arrs[(a0.ref_id)].items
+                gi := 0
+                while gi < list_size(items):
+                    gitem := items[(gi)]
+                    gkey := js_to_str(&vm, js_call(&vm, a1, js_undef(), [gitem, js_num(float(gi))]))
+                    garr := js_obj_get(&vm, gobj, gkey)
+                    if garr.kind != "arr":
+                        garr = js_new_arr(&vm)
+                        js_obj_set(&vm, gobj, gkey, garr)
+                    list_push(vm.arrs[(garr.ref_id)].items, gitem)
+                    gi = gi + 1
+            return gobj
         if nm == "Object.values":
             out := js_new_arr(&vm)
             if a0.kind == "obj":
@@ -840,6 +858,39 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
                 i = i - 1
             vm.arrs[(callee.ref_id)].items = rev
             return this_v
+        if nm == "arr.toReversed":
+            out := js_new_arr(&vm)
+            it := vm.arrs[(callee.ref_id)].items
+            i := list_size(it) - 1
+            while i >= 0:
+                list_push(vm.arrs[(out.ref_id)].items, it[(i)])
+                i = i - 1
+            return out
+        if nm == "arr.toSorted":
+            out := js_new_arr(&vm)
+            it := vm.arrs[(callee.ref_id)].items
+            i := 0
+            while i < list_size(it):
+                list_push(vm.arrs[(out.ref_id)].items, it[(i)])
+                i = i + 1
+            n := list_size(vm.arrs[(out.ref_id)].items)
+            si := 0
+            while si < n:
+                sj := si + 1
+                while sj < n:
+                    va := vm.arrs[(out.ref_id)].items[(si)]
+                    vb := vm.arrs[(out.ref_id)].items[(sj)]
+                    cmp := 0
+                    if a0.kind == "fn":
+                        if js_to_num(js_call(&vm, a0, js_undef(), [va, vb])) > 0.0: cmp = 1
+                    else:
+                        if js_to_str(&vm, va) > js_to_str(&vm, vb): cmp = 1
+                    if cmp != 0:
+                        vm.arrs[(out.ref_id)].items[(si)] = vb
+                        vm.arrs[(out.ref_id)].items[(sj)] = va
+                    sj = sj + 1
+                si = si + 1
+            return out
         if nm == "arr.flat":
             out := js_new_arr(&vm)
             it := vm.arrs[(callee.ref_id)].items
@@ -1248,6 +1299,37 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
             return im_o
         if nm == "web.structuredClone":
             return js_parse_json_val(&vm, js_to_json(&vm, a0))
+        if nm == "web.WeakRef":
+            wro := js_new_obj(&vm, -1)
+            js_obj_set(&vm, wro, "__target", a0)
+            js_obj_set(&vm, wro, "deref", js_native("web.WeakRef.deref", wro.ref_id))
+            return wro
+        if nm == "web.WeakRef.deref":
+            return js_obj_get(&vm, JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id), "__target")
+        if nm == "web.FinalizationRegistry":
+            fro := js_new_obj(&vm, -1)
+            js_obj_set(&vm, fro, "register", js_native("dom.noop", 0))
+            js_obj_set(&vm, fro, "unregister", js_native("dom.noop", 0))
+            return fro
+        if nm == "web.URLSearchParams":
+            usp := js_new_obj(&vm, -1)
+            us_m := js_new_obj(&vm, -1)
+            qs := js_to_str(&vm, a0)
+            if sys_str_starts(qs, "?") != 0: qs = substring(qs, 1, string_length(qs) - 1)
+            qps := sys_str_split(qs, "&")
+            qi := 0
+            while qi < list_size(qps):
+                qe := sys_str_find_from(qps[(qi)], "=", 0)
+                if qe > 0:
+                    qk := substring(qps[(qi)], 0, qe)
+                    qv := substring(qps[(qi)], qe + 1, string_length(qps[(qi)]) - qe - 1)
+                    js_obj_set(&vm, us_m, qk, js_str(qv))
+                qi = qi + 1
+            js_obj_set(&vm, usp, "__map", us_m)
+            js_obj_set(&vm, usp, "get", js_native("fd.get", us_m.ref_id))
+            js_obj_set(&vm, usp, "set", js_native("fd.set", us_m.ref_id))
+            js_obj_set(&vm, usp, "has", js_native("fd.has", us_m.ref_id))
+            return usp
         if nm == "canvas.getContext":
             kind_c := sys_str_lower(js_to_str(&vm, a0))
             ctx := js_new_obj(&vm, -1)
@@ -1274,6 +1356,7 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
                 js_obj_set(&vm, ctx, "fill", js_native("dom.noop", 0))
                 js_obj_set(&vm, ctx, "stroke", js_native("dom.noop", 0))
                 js_obj_set(&vm, ctx, "fillText", js_native("dom.noop", 0))
+                js_obj_set(&vm, ctx, "measureText", js_native("c2d.measureText", 0))
                 return ctx
             if kind_c == "webgl" or kind_c == "webgl2" or kind_c == "experimental-webgl":
                 js_obj_set(&vm, ctx, "VERSION", js_num(7938.0))
@@ -1332,6 +1415,10 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
             js_obj_set(&vm, ido, "height", js_num(32.0))
             js_obj_set(&vm, ido, "data", fb_v)
             return ido
+        if nm == "c2d.measureText":
+            mt := js_new_obj(&vm, -1)
+            js_obj_set(&vm, mt, "width", js_num(float(string_length(js_to_str(&vm, a0))) * 8.0))
+            return mt
         if nm == "gl.clearColor":
             co := JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id)
             js_obj_set(&vm, co, "__cr", js_num(js_to_num(a0) * 255.0))

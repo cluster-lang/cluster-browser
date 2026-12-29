@@ -1,0 +1,14 @@
+{
+  "category": "C",
+  "path": "/c07_dnd",
+  "label": "Drag Drop List",
+  "title": "Kanban",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "kanban",
+    "board",
+    "task",
+    "alpha"
+  ],
+  "text_sha256": "12c8c3e0ad040d86173bb0fbcb3ef0a6fcd3d770511d98b37ef6cf9d2ad5923b"
+}

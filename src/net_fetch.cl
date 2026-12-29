@@ -5,6 +5,10 @@ import std.compress
 import std.fs
 import std.sysutil
 import model
+import net_http2
+import net_ws
+import net_sse
+import watchdog
 
 extern fn open(path: ptr, flags: int, mode: int) -> int
 extern fn read(fd: int, buf: ptr, n: int) -> int
@@ -201,6 +205,42 @@ fn _br_str_to_byte_vec(s: string) -> vector[int]:
         i = i + 1
     return v
 
+fn br_normalize_url(url_in: string) -> string:
+    u := br_parse_url(url_in)
+    if u.scheme == "file": return "file://" + u.path
+    p := u.path if u.path != "" else "/"
+    ps := ""
+    if u.scheme == "http" and u.port != 80:
+        ps = ":" + str(u.port)
+    elif u.scheme == "https" and u.port != 443:
+        ps = ":" + str(u.port)
+    return u.scheme + "://" + sys_str_lower(u.host) + ps + p
+
+fn br_cors_allowed(hdrs: string, origin: string) -> int:
+    aco := sys_str_trim(_br_find_hdr(hdrs, "access-control-allow-origin"))
+    if aco == "*": return 1
+    if origin != "" and aco == origin: return 1
+    return 0
+
+fn _br_has_hsts(&sess: BrSession, host: string) -> int:
+    key := "__hsts:" + sys_str_lower(host)
+    i := 0
+    while i < list_size(sess.storage):
+        if sess.storage[(i)].key == key: return 1
+        i = i + 1
+    return 0
+
+fn _br_record_hsts(&sess: BrSession, host: string, hdrs: string):
+    sts := _br_find_hdr(hdrs, "strict-transport-security")
+    if sts == "": return
+    key := "__hsts:" + sys_str_lower(host)
+    i := 0
+    while i < list_size(sess.storage):
+        if sess.storage[(i)].key == key: return
+        i = i + 1
+    if list_size(sess.storage) < 256:
+        list_push(sess.storage, BrKv(key, "1"))
+
 fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: string, &status_out: vector[int], &final_url_out: vector[string]) -> string:
     t0 := sys_mono_ms()
     if sess.read_only != 0 and method != "GET" and method != "HEAD":
@@ -209,12 +249,28 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
         br_audit_append(&sess, method, url_in, 403, "blocked_read_only")
         return "<html><head><title>Read-Only Mode</title></head><body><p>Blocked mutation in --read-only mode</p></body></html>"
 
-    cur_url := url_in
+    cur_url := br_normalize_url(url_in)
     cur_method := method
     cur_body := post_body
+    seen_urls := vector[string]()
     hops := 0
-    while hops < 6:
+    while hops < 10:
         u := br_parse_url(cur_url)
+        if u.scheme == "http" and _br_has_hsts(&sess, u.host) != 0:
+            cur_url = "https://" + u.host + u.path
+            u = br_parse_url(cur_url)
+        si := 0
+        cyc := 0
+        while si < list_size(seen_urls):
+            if seen_urls[(si)] == cur_url:
+                cyc = 1
+                break
+            si = si + 1
+        if cyc != 0:
+            status_out[(0)] = 310
+            final_url_out[(0)] = cur_url
+            return ""
+        list_push(seen_urls, cur_url)
         if u.scheme == "file":
             if fs_is_file(u.path) == 1:
                 txt := read_text(u.path)
@@ -323,6 +379,7 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
         if sp1 > 0:
             sc = to_int(substring(hdrs, sp1 + 1, 3))
         _br_store_cookies(&sess, u.host, hdrs)
+        if u.scheme == "https": _br_record_hsts(&sess, u.host, hdrs)
         if sc == 304 and cached_idx >= 0:
             citem := sess.http_cache[(cached_idx)]
             status_out[(0)] = citem.status

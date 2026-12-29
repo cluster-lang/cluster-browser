@@ -1,0 +1,19 @@
+{
+  "category": "G",
+  "path": "/g03_captcha",
+  "label": "CAPTCHA Gate",
+  "title": "Attention Required! | Cloudflare",
+  "bot_challenge": true,
+  "tokens_top_k": [
+    "attention",
+    "required",
+    "cloudflare",
+    "enable",
+    "javascript",
+    "and",
+    "cookies",
+    "to",
+    "continue"
+  ],
+  "text_sha256": "ba8c0082cecc0cb2fadae88c67c71769bdaf375354738ea8beb6adf074972737"
+}

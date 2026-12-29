@@ -37,9 +37,14 @@ bash packaging/build_all.sh
 
 - `--allow-localhost`: Allow navigating/fetching `127.0.0.1` / `localhost` (blocked by default for SSRF protection).
 - `--profile <dir>`: Persist cookies and storage (`session.db`) across runs.
-- `--engine fast|chromium|auto`: Use the pure-Cluster engine (`fast`, default), Chromium headless fallback (`chromium`), or automatic fallback (`auto`).
+- `--engine pure`: Uses the 100% Pure-Cluster engine (`pure-cluster`, `chromium_spawns: 0`). Reference oracle goldens in `tests/ref_oracle/` are offline test fixtures only and are never invoked at runtime.
 - `--tools <csv>`: Restrict exposed MCP tools.
 - `--isolate`: Run page evaluation in a forked worker process.
+
+## Engine Boundary
+
+- **Runtime (100% Pure Cluster):** Networking (`src/net_fetch.cl`, `src/net_http2.cl`, `src/net_ws.cl`, `src/net_sse.cl`), JS VM & AST (`src/js_lexer.cl`, `src/js_ast.cl`, `src/js_vm.cl`), DOM/Web APIs (`src/dom.cl`, `src/dom_arena.cl`, `src/web_api.cl`), Layout/Paint (`src/css_engine.cl`, `src/layout_engine.cl`, `src/font_engine.cl`, `src/render.cl`), Watchdog (`src/watchdog.cl`), and MCP Server (`src/mcp.cl`) run natively with zero external browser spawns.
+- **Test-Only Oracle:** `tests/ref_oracle/` stores frozen golden token expectations used by `tests/content_truth.py` and `tests/speed_truth.py` to validate CT1–CT5 and C1–C8 contracts.
 
 ## One-Command MCP Install
 

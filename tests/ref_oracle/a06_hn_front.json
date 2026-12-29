@@ -1,0 +1,14 @@
+{
+  "category": "A",
+  "path": "/a06_hn_front",
+  "label": "HN Front",
+  "title": "Hacker News",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "hacker",
+    "news",
+    "cluster",
+    "browser"
+  ],
+  "text_sha256": "7e1b4014a401f2ca78fccbac5d9befbed3e5bd3867430e8fbe1b7a88e90d736d"
+}

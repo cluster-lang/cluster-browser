@@ -1,0 +1,14 @@
+{
+  "category": "F",
+  "path": "/f02_audio",
+  "label": "Audio Element",
+  "title": "Podcast Episode",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "episode",
+    "12",
+    "listen",
+    "to"
+  ],
+  "text_sha256": "b3af4e1e37296dd1383af5a2207b0e4f8d756b36dd55e1d25a0b707b2854b846"
+}

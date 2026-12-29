@@ -1,0 +1,11 @@
+{
+  "category": "B",
+  "path": "/b09_chat",
+  "label": "Chat SPA",
+  "title": "Chat Room",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "agentconnected"
+  ],
+  "text_sha256": "ac901f41ff8d3abbc4e90d36836af0705284e2b12e7d57f8456b9881030b90db"
+}

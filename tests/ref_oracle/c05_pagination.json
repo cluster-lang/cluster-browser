@@ -1,0 +1,13 @@
+{
+  "category": "C",
+  "path": "/c05_pagination",
+  "label": "Pagination",
+  "title": "Page 1 of 5",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "directory",
+    "next",
+    "page"
+  ],
+  "text_sha256": "11c5a2c1ded53cb6692b7735967f71e234aadd38af436a7788eb5628ac01cb99"
+}

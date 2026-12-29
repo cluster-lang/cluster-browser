@@ -1,0 +1,14 @@
+{
+  "category": "B",
+  "path": "/b05_blog_hyd",
+  "label": "Hydrated Blog",
+  "title": "Interactive Blog",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "post",
+    "title",
+    "comments",
+    "loaded"
+  ],
+  "text_sha256": "112d24b5ed33eb7793d6021b1cb74e766ef934274024456494b1322e3f3c9cff"
+}

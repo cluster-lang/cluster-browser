@@ -486,20 +486,36 @@ fn _ast_unary(&a: JsAst) -> int:
             nd := _ast_new(&a, "UPDATE", v)
             a.nodes[(nd)].left = r
             return nd
-        if v == "new":
-            _ := _ast_next(&a)
-            callee := _ast_postfix(&a)
-            nd := _ast_new(&a, "NEW", "")
-            if a.nodes[(callee)].kind == "CALL":
-                a.nodes[(nd)].left = a.nodes[(callee)].left
-                a.nodes[(nd)].items = a.nodes[(callee)].items
-            else:
-                a.nodes[(nd)].left = callee
-            return nd
     return _ast_postfix(&a)
 
 fn _ast_postfix(&a: JsAst) -> int:
-    expr := _ast_primary(&a)
+    expr := -1
+    if _ast_cur(&a).val == "new":
+        _ := _ast_next(&a)
+        callee := _ast_primary(&a)
+        while _ast_cur(&a).val == "." or _ast_cur(&a).val == "?.":
+            nv := _ast_next(&a).val
+            prop := _ast_next(&a).val
+            mnd := _ast_new(&a, "MEMBER", prop)
+            a.nodes[(mnd)].left = callee
+            if nv == "?.": a.nodes[(mnd)].flags = 1
+            callee = mnd
+        nnd := _ast_new(&a, "NEW", "")
+        a.nodes[(nnd)].left = callee
+        if _ast_cur(&a).val == "(":
+            _ := _ast_next(&a)
+            while _ast_cur(&a).val != ")" and _ast_cur(&a).kind != "EOF":
+                if _ast_match(&a, "...") != 0:
+                    sp := js_parse_expr(&a)
+                    a.nodes[(sp)].flags = a.nodes[(sp)].flags | 4
+                    list_push(a.nodes[(nnd)].items, sp)
+                else:
+                    list_push(a.nodes[(nnd)].items, _ast_assign(&a))
+                _ := _ast_match(&a, ",")
+            _ := _ast_match(&a, ")")
+        expr = nnd
+    else:
+        expr = _ast_primary(&a)
     while true:
         v := _ast_cur(&a).val
         if v == "." or v == "?.":

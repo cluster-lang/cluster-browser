@@ -1,0 +1,12 @@
+{
+  "category": "D",
+  "path": "/d04_imgedit",
+  "label": "Image Editor",
+  "title": "Pixel Editor",
+  "bot_challenge": false,
+  "tokens_top_k": [
+    "blue",
+    "255"
+  ],
+  "text_sha256": "b66dacc61a5c10d96989fee6fb3e9ec0cee64c8778abae255359b6e62089a1dc"
+}

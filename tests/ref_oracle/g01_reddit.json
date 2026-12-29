@@ -1,0 +1,11 @@
+{
+  "category": "G",
+  "path": "/g01_reddit",
+  "label": "Reddit Shell",
+  "title": "Reddit",
+  "bot_challenge": true,
+  "tokens_top_k": [
+    "reddit"
+  ],
+  "text_sha256": "2e183f2a7a70de1c10044f4e370a221a792736cb074835afcde6a9df457d413b"
+}
