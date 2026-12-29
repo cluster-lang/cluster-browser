@@ -24,6 +24,15 @@ fn web_init_vm(&vm: JsVm, url: string, raw_html: string):
     if head_id >= 0: js_obj_set(&vm, doc, "head", js_dom_wrap(&vm, head_id))
     title_id := dom_query_one(&vm.dom, 0, "title")
     js_obj_set(&vm, doc, "title", js_str(dom_text_content(&vm.dom, title_id) if title_id >= 0 else ""))
+    links_arr := js_new_arr(&vm)
+    a_nodes := dom_query_all(&vm.dom, 0, "a")
+    ai := 0
+    while ai < list_size(a_nodes):
+        ln_obj := js_dom_wrap(&vm, a_nodes[(ai)])
+        js_arr_v := links_arr.ref_id
+        list_push(vm.arrs[(js_arr_v)].items, ln_obj)
+        ai = ai + 1
+    js_obj_set(&vm, doc, "links", links_arr)
     js_env_def(&vm, vm.global_env, "document", doc)
 
     loc := js_new_obj(&vm, -1)
@@ -89,12 +98,18 @@ fn web_run_page_scripts(&sess: BrSession, url: string, raw_html: string) -> JsVm
     vm.allow_localhost = sess.allow_localhost
     web_init_vm(&vm, url, raw_html)
     scripts := dom_query_all(&vm.dom, 0, "script")
+    t_start := sys_mono_ms()
+    ext_cnt := 0
     i := 0
-    while i < list_size(scripts) and vm.steps < vm.max_steps:
+    while i < list_size(scripts) and vm.steps < vm.max_steps and (sys_mono_ms() - t_start) < 4000:
         snid := scripts[(i)]
         src_attr := dom_get_attr(&vm.dom, snid, "src")
         code := ""
         if src_attr != "":
+            if ext_cnt >= 4:
+                i = i + 1
+                continue
+            ext_cnt = ext_cnt + 1
             resolved := br_resolve_url(url, src_attr)
             st := [200]
             fu := [resolved]

@@ -57,18 +57,31 @@ fn _br_collect_ext_css(&sess: BrSession, &dt: DomTree, base_url: string) -> stri
         i = i + 1
     return out
 
+fn _br_first_pos_arg(start_idx: int) -> string:
+    i := start_idx
+    n := sys_argc()
+    while i < n:
+        a := sys_arg(i)
+        if a == "--html" or a == "--wait-for" or a == "--selector" or a == "--spec" or a == "--format" or a == "--script" or a == "--profile" or a == "--engine" or a == "--proxy" or a == "--header" or a == "--audit-log" or a == "--allow-domain" or a == "--block-domain" or a == "--tools" or a == "--port" or a == "--viewport" or a == "--outputs" or a == "-o":
+            i = i + 2
+            continue
+        if sys_str_starts(a, "-") == 0:
+            return a
+        i = i + 1
+    return ""
+
 fn _br_load_page(&sess: BrSession) -> BrPage:
     lit := sys_arg_get("--html", "")
     no_js := sys_arg_has("--no-js")
     wait_sel := sys_arg_get("--wait-for", "")
+    target_u := _br_first_pos_arg(1)
     pg := _br_empty_page()
     if lit != "":
-        u := "about:blank"
-        if sys_argc() >= 2 and sys_str_starts(sys_arg(1), "-") == 0: u = sys_arg(1)
+        u := target_u if target_u != "" else "about:blank"
         pg = br_parse_html(u, 200, lit)
-    elif sys_argc() >= 2 and sys_str_starts(sys_arg(1), "-") == 0:
-        pg = br_navigate(&sess, sys_arg(1))
-    if no_js == 0:
+    elif target_u != "":
+        pg = br_navigate(&sess, target_u)
+    if lit != "" and no_js == 0:
         vm := web_run_page_scripts(&sess, pg.url, pg.raw_html)
         if wait_sel != "":
             tries := 0
@@ -190,6 +203,7 @@ fn main() -> int:
         return br_webui_serve(&sess, uport, su, do_open)
 
     if cmd == "--mcp" or cmd == "mcp":
+        if sys_arg_get("--engine", "") == "": sess.engine_mode = "auto"
         if sys_arg_has("--http") != 0:
             return mcp_serve_http(&sess, sys_arg_get_int("--port", 9222))
         mcp_serve_stdio(&sess)

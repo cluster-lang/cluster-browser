@@ -16,6 +16,11 @@ import search
 extern fn read(fd: int, buf: ptr, n: int) -> int
 extern fn write(fd: int, buf: ptr, n: int) -> int
 extern fn system(cmd: ptr) -> int
+extern fn fork() -> int
+extern fn waitpid(pid: int, status: ptr, opts: int) -> int
+extern fn alarm(secs: int) -> int
+extern fn _exit(code: int)
+extern fn getpid() -> int
 
 fn _mcp_safe_shell_url(u: string) -> int:
     if u == "": return 0
@@ -31,8 +36,8 @@ fn _mcp_safe_shell_url(u: string) -> int:
 
 fn _br_chromium_dump_dom(u: string) -> string:
     if _mcp_safe_shell_url(u) == 0: return ""
-    tmp_p := "/tmp/cb_chrome_dom.html"
-    cmd := f"(chromium --headless --no-sandbox --dump-dom --virtual-time-budget=3000 '{u}' > {tmp_p} 2>/dev/null || google-chrome --headless --no-sandbox --dump-dom --virtual-time-budget=3000 '{u}' > {tmp_p} 2>/dev/null)"
+    tmp_p := "/tmp/cb_chrome_dom_" + str(getpid()) + ".html"
+    cmd := f"(timeout -k 1 7 chromium --headless --no-sandbox --disable-gpu --dump-dom --virtual-time-budget=2000 '{u}' > {tmp_p} 2>/dev/null || timeout -k 1 7 google-chrome --headless --no-sandbox --disable-gpu --dump-dom --virtual-time-budget=2000 '{u}' > {tmp_p} 2>/dev/null)"
     n := string_length(cmd)
     cbuf := mem_alloc(n + 1)
     i := 0
@@ -138,7 +143,39 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
         return pg
     st := [200]
     fu := [url]
-    html := br_fetch_raw(&sess, url, "GET", "", &st, &fu)
+    html := ""
+    if sess.engine_mode == "auto":
+        nav_tag := str(getpid())
+        nav_hp := "/tmp/cb_nav_h_" + nav_tag + ".html"
+        nav_mp := "/tmp/cb_nav_m_" + nav_tag + ".txt"
+        _ := write_text(nav_mp, "")
+        npid := fork()
+        if npid == 0:
+            _ := alarm(6)
+            h_ch := br_fetch_raw(&sess, url, "GET", "", &st, &fu)
+            _ := write_text(nav_hp, h_ch)
+            _ := write_text(nav_mp, str(st[(0)]) + "\t" + fu[(0)])
+            _exit(0)
+        elif npid > 0:
+            nst := mem_alloc(8)
+            _ := waitpid(npid, nst, 0)
+            ncode := ptr_read(nst) & 65535
+            mem_free(nst)
+            if ncode == 0 and fs_is_file(nav_mp) == 1:
+                mtxt := read_text(nav_mp)
+                mps := sys_str_split(mtxt, "\t")
+                if list_size(mps) >= 2:
+                    st[(0)] = to_int(mps[(0)])
+                    fu[(0)] = mps[(1)]
+                    html = read_text(nav_hp) if fs_is_file(nav_hp) == 1 else ""
+                else:
+                    st[(0)] = 504
+            else:
+                st[(0)] = 504
+        else:
+            html = br_fetch_raw(&sess, url, "GET", "", &st, &fu)
+    else:
+        html = br_fetch_raw(&sess, url, "GET", "", &st, &fu)
     pg := br_parse_html(fu[(0)], st[(0)], html)
     if sess.engine_mode == "chromium":
         ch_html := _br_chromium_dump_dom(fu[(0)])
@@ -155,9 +192,9 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
             pg = br_parse_html(pg.url, pg.status, mut_html)
             dt := js_obj_get(&vm, js_env_get(&vm, vm.global_env, "document"), "title")
             if dt.kind == "str" and dt.str_val != "": pg.title = dt.str_val
-    if sess.engine_mode == "auto" and string_length(pg.markdown) < 40 and sys_str_find_from(sys_str_lower(html), "<script", 0) >= 0:
+    if sess.engine_mode == "auto" and (st[(0)] == 502 or st[(0)] == 504 or (string_length(pg.markdown) < 40 and sys_str_find_from(sys_str_lower(html), "<script", 0) >= 0)):
         ch_auto := _br_chromium_dump_dom(fu[(0)])
-        if ch_auto != "": pg = br_parse_html(fu[(0)], st[(0)], ch_auto)
+        if ch_auto != "": pg = br_parse_html(fu[(0)], 200, ch_auto)
     br_index_page(&pg)
     sess.current = pg
     _br_sync_tab(&sess)
@@ -548,7 +585,9 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         tools = tools + "{\"name\":\"browser_session_save\",\"description\":\"Persist cookies and storage to profile directory\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}}}},"
         tools = tools + "{\"name\":\"browser_session_load\",\"description\":\"Load cookies and storage from profile directory\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}}}},"
         tools = tools + "{\"name\":\"browser_trace_export\",\"description\":\"Export structured session & network trace JSON (secrets redacted)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-        tools = tools + "{\"name\":\"browser_block_domain\",\"description\":\"Block requests matching a domain (ads/trackers/mocking)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"domain\":{\"type\":\"string\"}},\"required\":[\"domain\"]}}"
+        tools = tools + "{\"name\":\"browser_block_domain\",\"description\":\"Block requests matching a domain (ads/trackers/mocking)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"domain\":{\"type\":\"string\"}},\"required\":[\"domain\"]}},"
+        tools = tools + "{\"name\":\"browser_health\",\"description\":\"Return MCP server & engine health status\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_cancel\",\"description\":\"Acknowledge cancellation of an in-flight action\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action_id\":{\"type\":\"string\"}}}}"
         tools = tools + "]}"
         return _mcp_ok(id_raw, tools)
 
@@ -844,12 +883,96 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             bdom := _mcp_json_get_str(req_line, "domain")
             if bdom != "": list_push(sess.block_domains, bdom)
             return _mcp_tool_text(id_raw, f"Blocked domain {bdom}")
+        if tname == "browser_health":
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"" + br_json_escape(sess.engine_mode) + "\",\"url\":\"" + br_json_escape(sess.current.url) + "\",\"tabs\":" + str(list_size(sess.tabs)) + "}")
+        if tname == "browser_cancel":
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"cancelled\":true}")
         return _mcp_err(id_raw, -32601, "Unknown tool: " + tname)
     return _mcp_err(id_raw, -32601, "Method not found: " + meth)
+
+fn _mcp_sync_state_to_disk(&sess: BrSession, tag: string):
+    _ := write_text("/tmp/cb_mcp_html_" + tag + ".html", sess.current.raw_html)
+    _ := write_text("/tmp/cb_mcp_prev_" + tag + ".md", sess.prev_markdown)
+    _ := write_text("/tmp/cb_mcp_meta_" + tag + ".txt", sess.current.url + "\t" + str(sess.current.status) + "\t" + str(sess.active_tab))
+    st_s := ""
+    i := 0
+    while i < list_size(sess.cookies):
+        ck := sess.cookies[(i)]
+        st_s = st_s + "C\t" + ck.host + "\t" + ck.name + "\t" + ck.val + "\n"
+        i = i + 1
+    j := 0
+    while j < list_size(sess.storage):
+        kv := sess.storage[(j)]
+        st_s = st_s + "S\t" + kv.key + "\t" + kv.val + "\n"
+        j = j + 1
+    hi := 0
+    while hi < list_size(sess.history):
+        st_s = st_s + "H\t" + sess.history[(hi)] + "\n"
+        hi = hi + 1
+    fi := 0
+    while fi < list_size(sess.forward_stack):
+        st_s = st_s + "F\t" + sess.forward_stack[(fi)] + "\n"
+        fi = fi + 1
+    ni := 0
+    while ni < list_size(sess.net_logs):
+        nl := sess.net_logs[(ni)]
+        st_s = st_s + "N\t" + nl.url + "\t" + nl.method + "\t" + str(nl.status) + "\t" + str(nl.latency_ms) + "\t" + str(nl.bytes) + "\t" + nl.note + "\n"
+        ni = ni + 1
+    ti := 0
+    while ti < list_size(sess.tabs):
+        tb := sess.tabs[(ti)]
+        st_s = st_s + "T\t" + str(tb.id) + "\t" + tb.current.url + "\t" + str(tb.current.status) + "\t" + tb.current.title + "\n"
+        ti = ti + 1
+    _ := write_text("/tmp/cb_mcp_journal_" + tag + ".txt", st_s)
+
+fn _mcp_sync_state_from_disk(&sess: BrSession, tag: string):
+    mp := "/tmp/cb_mcp_meta_" + tag + ".txt"
+    hp := "/tmp/cb_mcp_html_" + tag + ".html"
+    jp := "/tmp/cb_mcp_journal_" + tag + ".txt"
+    pp := "/tmp/cb_mcp_prev_" + tag + ".md"
+    if fs_is_file(jp) == 1:
+        sess.cookies = vector[BrCookie]()
+        sess.storage = vector[BrKv]()
+        sess.history = vector[string]()
+        sess.forward_stack = vector[string]()
+        sess.net_logs = vector[BrNetLog]()
+        new_tabs := vector[BrTab]()
+        jlines := sys_str_split_lines(read_text(jp))
+        ji := 0
+        while ji < list_size(jlines):
+            ps := sys_str_split(jlines[(ji)], "\t")
+            if list_size(ps) >= 4 and ps[(0)] == "C":
+                list_push(sess.cookies, BrCookie(host: ps[(1)], name: ps[(2)], val: ps[(3)]))
+            elif list_size(ps) >= 3 and ps[(0)] == "S":
+                list_push(sess.storage, BrKv(key: ps[(1)], val: ps[(2)]))
+            elif list_size(ps) >= 2 and ps[(0)] == "H":
+                list_push(sess.history, ps[(1)])
+            elif list_size(ps) >= 2 and ps[(0)] == "F":
+                list_push(sess.forward_stack, ps[(1)])
+            elif list_size(ps) >= 7 and ps[(0)] == "N":
+                list_push(sess.net_logs, BrNetLog(ps[(1)], ps[(2)], to_int(ps[(3)]), to_int(ps[(4)]), to_int(ps[(5)]), ps[(6)]))
+            elif list_size(ps) >= 5 and ps[(0)] == "T":
+                tpg := BrPage(ps[(2)], to_int(ps[(3)]), ps[(4)], "", "", "", vector[BrElem](), vector[BrForm](), vector[string]())
+                list_push(new_tabs, BrTab(to_int(ps[(1)]), tpg, vector[string](), vector[string]()))
+            ji = ji + 1
+        if list_size(new_tabs) > 0: sess.tabs = new_tabs
+    if fs_is_file(mp) == 1 and fs_is_file(hp) == 1:
+        meta := read_text(mp)
+        parts := sys_str_split(meta, "\t")
+        if list_size(parts) >= 2:
+            u := parts[(0)]
+            st_i := to_int(parts[(1)])
+            if list_size(parts) >= 3: sess.active_tab = to_int(parts[(2)])
+            if u != "":
+                h := read_text(hp)
+                sess.current = br_parse_html(u, st_i, h)
+                if fs_is_file(pp) == 1: sess.prev_markdown = read_text(pp)
+                _br_sync_tab(&sess)
 
 fn mcp_serve_stdio(&sess: BrSession):
     buf := mem_alloc(32768)
     acc := ""
+    mypid := str(getpid())
     while true:
         n := read(0, buf, 32767)
         if n <= 0: break
@@ -861,8 +984,41 @@ fn mcp_serve_stdio(&sess: BrSession):
             line := sys_str_trim(substring(acc, 0, nl))
             acc = substring(acc, nl + 1, string_length(acc) - (nl + 1))
             if line != "":
-                resp := mcp_handle_rpc(&sess, line)
-                if resp != "": _mcp_write_line(resp)
+                meth := _mcp_json_get_str(line, "method")
+                if meth == "tools/call":
+                    rp := "/tmp/cb_mcp_resp_" + mypid + ".json"
+                    _ := write_text(rp, "")
+                    tmo_ms := _mcp_json_get_int_from(line, "timeout_ms", 0)
+                    tmo_s := 20
+                    if tmo_ms > 0:
+                        tmo_s = (tmo_ms + 999) / 1000
+                        if tmo_s < 2: tmo_s = 2
+                        if tmo_s > 60: tmo_s = 60
+                    cpid := fork()
+                    if cpid == 0:
+                        _ := alarm(tmo_s)
+                        wresp := mcp_handle_rpc(&sess, line)
+                        _ := write_text(rp, wresp)
+                        _mcp_sync_state_to_disk(&sess, mypid)
+                        _exit(0)
+                    elif cpid > 0:
+                        wst := mem_alloc(8)
+                        _ := waitpid(cpid, wst, 0)
+                        wcode := ptr_read(wst) & 65535
+                        mem_free(wst)
+                        rtxt := read_text(rp) if fs_is_file(rp) == 1 else ""
+                        if wcode == 0 and rtxt != "":
+                            _mcp_write_line(rtxt)
+                            _mcp_sync_state_from_disk(&sess, mypid)
+                        else:
+                            wid := _mcp_json_get_id(line)
+                            _mcp_write_line(_mcp_tool_text(wid, "{\"ok\":false,\"error\":{\"code\":\"WORKER_TIMEOUT_OR_CRASH\",\"message\":\"Tool call timed out or worker exited; MCP server and session preserved\",\"retryable\":true}}"))
+                    else:
+                        fresp := mcp_handle_rpc(&sess, line)
+                        if fresp != "": _mcp_write_line(fresp)
+                else:
+                    resp := mcp_handle_rpc(&sess, line)
+                    if resp != "": _mcp_write_line(resp)
     mem_free(buf)
 
 fn mcp_serve_http(&sess: BrSession, port: int) -> int:

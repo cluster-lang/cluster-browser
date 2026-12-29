@@ -10,6 +10,31 @@ extern fn open(path: ptr, flags: int, mode: int) -> int
 extern fn read(fd: int, buf: ptr, n: int) -> int
 extern fn write(fd: int, buf: ptr, n: int) -> int
 extern fn close(fd: int) -> int
+extern fn setsockopt(fd: int, level: int, opt: int, val: ptr, len: int) -> int
+
+fn _br_set_sock_timeout(fd: int, secs: int):
+    tv := mem_alloc(16)
+    ptr_write(tv, secs)
+    ptr_write(ptr_add(tv, 8), 0)
+    _ := setsockopt(fd, 1, 20, tv, 16)
+    _ := setsockopt(fd, 1, 21, tv, 16)
+    mem_free(tv)
+
+fn _br_http_body_complete(raw_resp: string) -> int:
+    he := sys_str_find_from(raw_resp, "\r\n\r\n", 0)
+    if he < 0: return 0
+    hdrs := substring(raw_resp, 0, he)
+    body_start := he + 4
+    body_len := string_length(raw_resp) - body_start
+    cl_s := _br_find_hdr(hdrs, "content-length")
+    if cl_s != "":
+        cl := to_int(cl_s)
+        if cl >= 0 and body_len >= cl: return 1
+    te := sys_str_lower(_br_find_hdr(hdrs, "transfer-encoding"))
+    if sys_str_find_from(te, "chunked", 0) >= 0:
+        if body_len >= 5 and sys_str_starts(substring(raw_resp, body_start, 5), "0\r\n\r\n") != 0: return 1
+        if sys_str_find_from(raw_resp, "\r\n0\r\n\r\n", body_start) >= 0: return 1
+    return 0
 
 fn br_parse_url(url_in: string) -> BrUrl:
     u := sys_str_trim(url_in)
@@ -257,10 +282,11 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
                 list_push(sess.net_logs, BrNetLog(cur_url, cur_method, 502, sys_mono_ms() - t0, 0, "tls_error"))
                 return "<html><head><title>TLS Error</title></head><body><h1>TLS Connection Failed</h1></body></html>"
             _ := tls_socket_write(th, req)
-            while string_length(raw_resp) < max_b:
+            while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
                 ch := tls_socket_read(th, 16384)
                 if string_length(ch) == 0: break
                 raw_resp = raw_resp + ch
+                if _br_http_body_complete(raw_resp) != 0: break
             tls_socket_close(th)
         else:
             conn_host := u.host
@@ -276,11 +302,13 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
                 final_url_out[(0)] = cur_url
                 list_push(sess.net_logs, BrNetLog(cur_url, cur_method, 502, sys_mono_ms() - t0, 0, "connect_error"))
                 return "<html><head><title>Connection Error</title></head><body><h1>Connection Failed</h1></body></html>"
+            _br_set_sock_timeout(fd, 10)
             _ := tcp_write(fd, req)
-            while string_length(raw_resp) < max_b:
+            while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
                 ch := tcp_read(fd, 16384)
                 if string_length(ch) == 0: break
                 raw_resp = raw_resp + ch
+                if _br_http_body_complete(raw_resp) != 0: break
             tcp_close(fd)
 
         he := sys_str_find_from(raw_resp, "\r\n\r\n", 0)

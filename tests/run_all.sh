@@ -272,6 +272,7 @@ python3 -c "d=open('$TMP/img_blit.png','rb').read(8); assert d.startswith(b'\x89
 python3 -c "d=open('$TMP/ttf_clip.png','rb').read(8); assert d.startswith(b'\x89PNG\r\n\x1a\n')"
 
 # 4i. Persistent-stdin MCP flush regression test, server/discover, resources/templates/list, profiles & HTML smoke test
+[ "$(./bin/cluster-browser eval --script 'document.links.length' --html '<a href="/a">A</a><a href="/b">B</a>')" = "2" ]
 [ "$(./bin/cluster-browser html --html '<title>T</title><p>Hello</p>')" = "<title>T</title><p>Hello</p>" ]
 mkdir -p "$TMP/prof"
 python3 - "$TMP/prof" << 'PY'
@@ -287,20 +288,28 @@ try:
         (1, "initialize", {}),
         (2, "resources/templates/list", {}),
         (3, "ping", {}),
-        (4, "tools/call", {"name": "browser_navigate", "arguments": {"url": "http://127.0.0.1:19411/"}}),
-        (5, "tools/call", {"name": "browser_snapshot", "arguments": {"format": "markdown", "max_chars": 200}}),
-        (6, "tools/call", {"name": "browser_trace_export", "arguments": {}}),
-        (7, "tools/call", {"name": "browser_session_save", "arguments": {"dir": prof}}),
-        (8, "tools/call", {"name": "browser_session_load", "arguments": {"dir": prof}}),
+        (4, "tools/call", {"name": "browser_health", "arguments": {}}),
+        (5, "tools/call", {"name": "browser_navigate", "arguments": {"url": "http://127.0.0.1:19411/"}}),
+        (6, "tools/call", {"name": "browser_snapshot", "arguments": {"max_chars": 800}}),
+        (7, "tools/call", {"name": "browser_snapshot", "arguments": {"format": "markdown", "max_chars": 200}}),
+        (8, "tools/call", {"name": "browser_trace_export", "arguments": {}}),
+        (9, "tools/call", {"name": "browser_session_save", "arguments": {"dir": prof}}),
+        (10, "tools/call", {"name": "browser_session_load", "arguments": {"dir": prof}}),
+        (11, "tools/call", {"name": "browser_cancel", "arguments": {"action_id": "x1"}}),
     ]:
         line = json.dumps({"jsonrpc": "2.0", "id": mid, "method": meth, "params": params}) + "\n"
         p.stdin.write(line.encode())
         p.stdin.flush()
-        r, _, _ = select.select([p.stdout], [], [], 2.0)
+        r, _, _ = select.select([p.stdout], [], [], 4.0)
         assert r, f"MCP stdout buffered/hung on {meth} with stdin open!"
         resp = p.stdout.readline().decode().strip()
         data = json.loads(resp)
         assert "result" in data, f"Unexpected response for {meth}: {resp}"
+        if mid == 6:
+            txt = data["result"]["content"][0]["text"]
+            assert len(txt) <= 1024, f"Snapshot exceeded budget: {len(txt)} bytes"
+            snap = json.loads(txt)
+            assert "total_elements" in snap and "truncated" in snap, snap
 finally:
     p.kill()
     p.wait()

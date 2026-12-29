@@ -89,7 +89,8 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
     md := ""
     cit_md := ""
     cit_refs := vector[string]()
-    n := string_length(html)
+    n_full := string_length(html)
+    n := n_full if n_full <= 65536 else 65536
     pos := 0
     in_skip := 0
     skip_tag := ""
@@ -264,21 +265,34 @@ fn br_filter_bm25(md: string, query: string) -> string:
     return out if out != "" else md
 
 fn br_snapshot_json(&page: BrPage, offset: int, max_chars: int) -> string:
-    body_c := br_chunk_text(page.markdown, offset, max_chars)
-    out := "{\"url\":\"" + br_json_escape(page.url) + "\",\"status\":" + str(page.status) + ",\"title\":\"" + br_json_escape(page.title) + "\",\"security_warnings\":["
+    mc := max_chars if max_chars > 0 else 6000
+    elem_budget := (mc * 6) / 10
+    if elem_budget < 200: elem_budget = 200
+    out := "{\"url\":\"" + br_json_escape(page.url) + "\",\"status\":" + str(page.status) + ",\"title\":\"" + br_json_escape(page.title) + "\",\"total_elements\":" + str(list_size(page.elems)) + ",\"security_warnings\":["
     wi := 0
     while wi < list_size(page.security_warnings):
         if wi > 0: out = out + ","
         out = out + "\"" + br_json_escape(page.security_warnings[(wi)]) + "\""
         wi = wi + 1
     out = out + "],\"elements\":["
-    i := 0
+    i := offset if (offset >= 0 and offset < list_size(page.elems)) else 0
+    shown := 0
+    next_off := -1
     while i < list_size(page.elems):
         e := page.elems[(i)]
-        if i > 0: out = out + ","
-        out = out + "{\"id\":" + str(e.id) + ",\"role\":\"" + e.kind + "\",\"tag\":\"" + e.tag + "\",\"label\":\"" + br_json_escape(e.text) + "\",\"name\":\"" + br_json_escape(e.name) + "\",\"value\":\"" + br_json_escape(e.val) + "\",\"href\":\"" + br_json_escape(e.href) + "\",\"form_id\":" + str(e.form_id) + "}"
+        item := "{\"id\":" + str(e.id) + ",\"role\":\"" + e.kind + "\",\"tag\":\"" + e.tag + "\",\"label\":\"" + br_json_escape(e.text) + "\",\"name\":\"" + br_json_escape(e.name) + "\",\"value\":\"" + br_json_escape(e.val) + "\",\"href\":\"" + br_json_escape(e.href) + "\",\"form_id\":" + str(e.form_id) + "}"
+        if shown > 0 and (string_length(out) + string_length(item) + 2) > elem_budget:
+            next_off = i
+            break
+        if shown > 0: out = out + ","
+        out = out + item
+        shown = shown + 1
         i = i + 1
-    out = out + "],\"markdown\":\"" + br_json_escape(body_c) + "\"}"
+    rem_md := mc - string_length(out) - 120
+    if rem_md < 120: rem_md = 120
+    body_c := br_chunk_text(page.markdown, 0, rem_md)
+    is_trunc := 1 if (next_off >= 0 or string_length(page.markdown) > rem_md) else 0
+    out = out + "],\"elements_returned\":" + str(shown) + ",\"truncated\":" + ("true" if is_trunc != 0 else "false") + ",\"next_offset\":" + str(next_off) + ",\"markdown\":\"" + br_json_escape(body_c) + "\"}"
     return out
 
 fn br_observe_goal(&page: BrPage, goal: string) -> string:
