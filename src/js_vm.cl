@@ -68,6 +68,7 @@ model JsVm:
     block_domains: vector[string]
     custom_headers: vector[BrKv]
     cookies: vector[BrCookie]
+    api_logs: vector[BrNetLog]
 
 fn js_undef() -> JsVal:
     return JsVal(kind: "undef", num_val: 0.0, str_val: "", ref_id: -1)
@@ -366,7 +367,7 @@ fn js_new_vm() -> JsVm:
         timers_fn: vector[int](), timers_ms: vector[int](), logs: vector[string](), errors: vector[string](),
         cur_url: "about:blank", cookie_str: "", allow_localhost: 0,
         read_only: 0, allow_domains: vector[string](), block_domains: vector[string](),
-        custom_headers: vector[BrKv](), cookies: vector[BrCookie]()
+        custom_headers: vector[BrKv](), cookies: vector[BrCookie](), api_logs: vector[BrNetLog]()
     )
     vm.global_env = _vm_env_new(&vm, -1)
     g := js_new_obj(&vm, -1)
@@ -1073,6 +1074,7 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
             fst := [200]
             ffu := [furl]
             fbody := br_fetch_raw(&fsess, furl, fmeth, fpost, &fst, &ffu)
+            list_push(vm.api_logs, BrNetLog(ffu[(0)], fmeth, fst[(0)], 1, string_length(fbody), "page_api"))
             ro := js_new_obj(&vm, -1)
             js_obj_set(&vm, ro, "ok", js_bool(1 if fst[(0)] >= 200 and fst[(0)] < 300 else 0))
             js_obj_set(&vm, ro, "status", js_num(float(fst[(0)])))

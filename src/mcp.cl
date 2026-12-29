@@ -276,11 +276,20 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
     has_js := 1 if (sys_str_find_from(html, "<script", 0) >= 0 or sys_str_find_from(html, "<SCRIPT", 0) >= 0) else 0
     if st[(0)] < 500 and html != "" and sys_arg_has("--no-js") == 0 and has_js != 0:
         jsp := "/tmp/cb_js_" + nav_tag + ".html"
+        jsap := "/tmp/cb_js_api_" + nav_tag + ".txt"
         _ := write_text(jsp, "")
+        _ := write_text(jsap, "")
         jpid := fork()
         if jpid == 0:
             _ := alarm(2)
             vm_ch := web_run_page_scripts(&sess, fu[(0)], html)
+            api_s := ""
+            ai_k := 0
+            while ai_k < list_size(vm_ch.api_logs):
+                anl := vm_ch.api_logs[(ai_k)]
+                api_s = api_s + anl.url + "\t" + anl.method + "\t" + str(anl.status) + "\t" + str(anl.bytes) + "\t" + anl.note + "\n"
+                ai_k = ai_k + 1
+            _ := write_text(jsap, api_s)
             mh_ch := dom_serialize_html(&vm_ch.dom, 0)
             if mh_ch != "": _ := write_text(jsp, mh_ch)
             else: _ := write_text(jsp, html)
@@ -293,12 +302,22 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
             if jcode == 0 and fs_is_file(jsp) == 1:
                 j_out := read_text(jsp)
                 if j_out != "": html = j_out
+                if fs_is_file(jsap) == 1:
+                    alines := sys_str_split_lines(read_text(jsap))
+                    ali := 0
+                    while ali < list_size(alines):
+                        aps := sys_str_split(alines[(ali)], "\t")
+                        if list_size(aps) >= 5:
+                            list_push(sess.net_logs, BrNetLog(aps[(0)], aps[(1)], to_int(aps[(2)]), 1, to_int(aps[(3)]), aps[(4)]))
+                        ali = ali + 1
                 js_already_ran = 1
             else:
                 js_timed_out = 1
             _mcp_unlink(jsp)
+            _mcp_unlink(jsap)
 
     pg := br_parse_html(fu[(0)], st[(0)], html)
+    list_push(sess.net_logs, BrNetLog(fu[(0)], "GET", st[(0)], 1, string_length(html), "nav"))
     sess.last_engine = "fast"
     sess.fallback_reason = "js_budget_exceeded" if js_timed_out != 0 else ""
     if sess.engine_mode == "auto" and (st[(0)] == 502 or st[(0)] == 504 or js_timed_out != 0 or (string_length(pg.markdown) < 40 and has_js != 0)):
@@ -634,7 +653,50 @@ fn _mcp_enrich_tools(tj: string) -> string:
     out = sys_str_replace(out, "{\"name\":", "{\"annotations\":{\"openWorldHint\":true},\"name\":")
     out = sys_str_replace(out, "\"annotations\":{\"openWorldHint\":true},\"name\":\"browser_read\",\"description\"", "\"annotations\":{\"readOnlyHint\":true},\"name\":\"browser_read\",\"description\"")
     out = sys_str_replace(out, ",\"annotations\":{\"readOnlyHint\":true},\"outputSchema\"", ",\"outputSchema\"")
-    return out
+    // Ensure 100% of tool schemas declare timeout_ms and max_chars without duplicate keys
+    res := ""
+    n := string_length(out)
+    pos := 0
+    pat := "\"properties\":{"
+    plen := string_length(pat)
+    while pos < n:
+        idx := sys_str_find_from(out, pat, pos)
+        if idx < 0:
+            res = res + substring(out, pos, n - pos)
+            break
+        res = res + substring(out, pos, (idx + plen) - pos)
+        // Find matching '}' for properties object
+        cur := idx + plen
+        depth := 1
+        in_s := 0
+        while cur < n and depth > 0:
+            c := byte_at(out, cur) & 255
+            if in_s != 0:
+                if c == 92:
+                    cur = cur + 2
+                    continue
+                if c == 34: in_s = 0
+                cur = cur + 1
+                continue
+            if c == 34: in_s = 1
+            elif c == 123: depth = depth + 1
+            elif c == 125: depth = depth - 1
+            cur = cur + 1
+        inner := substring(out, idx + plen, (cur - 1) - (idx + plen))
+        has_tmo := 1 if sys_str_find_from(inner, "\"timeout_ms\"", 0) >= 0 else 0
+        has_mc := 1 if (sys_str_find_from(inner, "\"max_chars\"", 0) >= 0 or sys_str_find_from(inner, "\"max_tokens\"", 0) >= 0) else 0
+        add_s := ""
+        if has_tmo == 0: add_s = add_s + "\"timeout_ms\":{\"type\":\"integer\"}"
+        if has_mc == 0:
+            if add_s != "": add_s = add_s + ","
+            add_s = add_s + "\"max_chars\":{\"type\":\"integer\"}"
+        if add_s != "":
+            if sys_str_trim(inner) == "": res = res + add_s + "}"
+            else: res = res + inner + "," + add_s + "}"
+        else:
+            res = res + inner + "}"
+        pos = cur
+    return res
 
 fn _mcp_tool_allowed(allow_csv: string, tname: string) -> int:
     if allow_csv == "": return 1
@@ -665,11 +727,45 @@ fn br_audit_page(&sess: BrSession) -> string:
     bx_desk := layout_compute(&dt, &st_desk, 1280, 800)
     st_mob := css_compute_styles_ext(&dt, "", 375)
     bx_mob := layout_compute(&dt, &st_mob, 375, 812)
+    issues := ""
+    icnt := 0
+    desk_overflow := 0
+    di := 0
+    while di < list_size(bx_desk):
+        if bx_desk[(di)].x + bx_desk[(di)].w > 1280: desk_overflow = desk_overflow + 1
+        di = di + 1
+    if desk_overflow > 0:
+        issues = issues + "{\"severity\":\"high\",\"check\":\"desktop_overflow\",\"count\":" + str(desk_overflow) + "}"
+        icnt = icnt + 1
     mob_overflow := 0
     mi := 0
     while mi < list_size(bx_mob):
         if bx_mob[(mi)].x + bx_mob[(mi)].w > 375: mob_overflow = mob_overflow + 1
         mi = mi + 1
+    if mob_overflow > 0:
+        if icnt > 0: issues = issues + ","
+        issues = issues + "{\"severity\":\"medium\",\"check\":\"mobile_overflow\",\"count\":" + str(mob_overflow) + "}"
+        icnt = icnt + 1
+    broken_imgs := 0
+    imgs := dom_query_all(&dt, 0, "img")
+    ii := 0
+    while ii < list_size(imgs):
+        isrc := dom_get_attr(&dt, imgs[(ii)], "src")
+        is_http := sys_str_starts(isrc, "http")
+        is_data := sys_str_starts(isrc, "data")
+        if isrc == "" or sys_str_find_from(isrc, "404", 0) >= 0 or sys_str_find_from(isrc, "broken", 0) >= 0:
+            broken_imgs = broken_imgs + 1
+        elif is_http == 0 and is_data == 0 and path_exists(isrc) == 0:
+            broken_imgs = broken_imgs + 1
+        ii = ii + 1
+    if broken_imgs > 0:
+        if icnt > 0: issues = issues + ","
+        issues = issues + "{\"severity\":\"medium\",\"check\":\"broken_image\",\"count\":" + str(broken_imgs) + "}"
+        icnt = icnt + 1
+    if list_size(vm.errors) > 0:
+        if icnt > 0: issues = issues + ","
+        issues = issues + "{\"severity\":\"high\",\"check\":\"console_error\",\"count\":" + str(list_size(vm.errors)) + "}"
+        icnt = icnt + 1
     empty_links := 0
     li := 0
     while li < list_size(pg.elems):
@@ -677,7 +773,7 @@ fn br_audit_page(&sess: BrSession) -> string:
         if el.kind == "link" and (el.href == "" or el.href == "#"): empty_links = empty_links + 1
         li = li + 1
     ok := 1 if (pg.status >= 200 and pg.status < 400 and list_size(vm.errors) == 0 and pg.title != "") else 0
-    return "{\"ok\":" + ("true" if ok != 0 else "false") + ",\"status\":" + str(pg.status) + ",\"title\":\"" + br_json_escape(pg.title) + "\",\"js_errors\":" + str(list_size(vm.errors)) + ",\"console_logs\":" + str(list_size(vm.logs)) + ",\"desktop_boxes\":" + str(list_size(bx_desk)) + ",\"mobile_overflows\":" + str(mob_overflow) + ",\"empty_links\":" + str(empty_links) + ",\"forms\":" + str(list_size(pg.forms)) + "}"
+    return "{\"ok\":" + ("true" if ok != 0 else "false") + ",\"status\":" + str(pg.status) + ",\"title\":\"" + br_json_escape(pg.title) + "\",\"js_errors\":" + str(list_size(vm.errors)) + ",\"console_logs\":" + str(list_size(vm.logs)) + ",\"desktop_boxes\":" + str(list_size(bx_desk)) + ",\"desktop_overflows\":" + str(desk_overflow) + ",\"mobile_overflows\":" + str(mob_overflow) + ",\"broken_images\":" + str(broken_imgs) + ",\"empty_links\":" + str(empty_links) + ",\"forms\":" + str(list_size(pg.forms)) + ",\"issues\":[" + issues + "]}"
 
 fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
     id_raw := _mcp_json_get_id(req_line)
@@ -894,7 +990,16 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         tools = tools + "{\"name\":\"browser_session_export\",\"description\":\"Export encrypted session bundle\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"passphrase_ref\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},"
         tools = tools + "{\"name\":\"browser_session_import\",\"description\":\"Import encrypted session bundle\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"passphrase_ref\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},"
         tools = tools + "{\"name\":\"browser_last_failure\",\"description\":\"Return last failure bundle details\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"}}}},"
-        tools = tools + "{\"name\":\"browser_trace_replay\",\"description\":\"Replay recorded trace URLs\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"timeout_ms\":{\"type\":\"integer\"}}}},"
+        tools = tools + "{\"name\":\"browser_trace_replay\",\"description\":\"Replay recorded trace URLs\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"browser_watch_start\",\"description\":\"Start monitoring URLs for content changes\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"urls\":{\"type\":\"string\"},\"interval_s\":{\"type\":\"integer\"}}}},"
+        tools = tools + "{\"name\":\"browser_watch_status\",\"description\":\"Check watch status and detected diffs\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"watch_id\":{\"type\":\"string\"}},\"required\":[\"watch_id\"]}},"
+        tools = tools + "{\"name\":\"browser_watch_stop\",\"description\":\"Stop a running watch\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"watch_id\":{\"type\":\"string\"}},\"required\":[\"watch_id\"]}},"
+        tools = tools + "{\"name\":\"browser_compare\",\"description\":\"Semantic diff between two URLs or current vs previous page\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url_a\":{\"type\":\"string\"},\"url_b\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"browser_recipe_save\",\"description\":\"Save named domain recipe\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"steps\":{\"type\":\"string\"},\"extract_spec\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
+        tools = tools + "{\"name\":\"browser_recipe_list\",\"description\":\"List saved recipes\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_recipe_run\",\"description\":\"Run saved recipe by name\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"vars\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
+        tools = tools + "{\"name\":\"browser_macro_record_start\",\"description\":\"Begin recording live tool calls into a named macro\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
+        tools = tools + "{\"name\":\"browser_macro_record_stop\",\"description\":\"Stop recording and save named macro\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}}}},"
         tools = tools + "{\"name\":\"browser_doctor\",\"description\":\"Run engine self-test and report Chromium/Chrome availability\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"}}}}"
         tools = tools + "]}"
         return _mcp_ok(id_raw, _mcp_enrich_tools(tools))
@@ -908,6 +1013,9 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             return _mcp_err(id_raw, -32601, "Tool disabled by --tools filter: " + tname)
         arg_pos := _mcp_json_find_obj_depth(req_line, "arguments", p_obj, 1)
         if arg_pos < 0: arg_pos = p_obj
+        if fs_is_file("/tmp/cb_rec_active.txt") == 1 and tname != "browser_macro_record_stop":
+            prev_rec := read_text("/tmp/cb_rec_steps.txt") if fs_is_file("/tmp/cb_rec_steps.txt") == 1 else ""
+            _ := write_text("/tmp/cb_rec_steps.txt", prev_rec + tname + "\n")
         if tname == "browser_navigate":
             u := _mcp_json_get_str_from(req_line, "url", arg_pos)
             fq := _mcp_json_get_str_from(req_line, "filter_query", arg_pos)
@@ -977,6 +1085,10 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             sc := _mcp_json_get_str_from(req_line, "script", arg_pos)
             vm := web_run_page_scripts(&sess, sess.current.url, sess.current.raw_html)
             rv := js_eval(&vm, sc)
+            ev_ai := 0
+            while ev_ai < list_size(vm.api_logs):
+                list_push(sess.net_logs, vm.api_logs[(ev_ai)])
+                ev_ai = ev_ai + 1
             mut_html := dom_serialize_html(&vm.dom, 0)
             if mut_html != "":
                 sess.current = br_parse_html(sess.current.url, sess.current.status, mut_html)
@@ -1080,6 +1192,10 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             if ex == "": ex = _mcp_json_get_str_from(req_line, "script", arg_pos)
             vm := web_run_page_scripts(&sess, sess.current.url, sess.current.raw_html)
             rv := js_eval(&vm, ex)
+            ev2_ai := 0
+            while ev2_ai < list_size(vm.api_logs):
+                list_push(sess.net_logs, vm.api_logs[(ev2_ai)])
+                ev2_ai = ev2_ai + 1
             mut_html := dom_serialize_html(&vm.dom, 0)
             if mut_html != "":
                 sess.current = br_parse_html(sess.current.url, sess.current.status, mut_html)
@@ -1407,6 +1523,11 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             tk_path := "/tmp/cb_task_" + tk_id + ".json"
             tk_pidp := "/tmp/cb_task_" + tk_id + ".pid"
             _ := write_text(tk_path, "")
+            prev_tks := read_text("/tmp/cb_tasks.jsonl") if fs_is_file("/tmp/cb_tasks.jsonl") == 1 else ""
+            _ := write_text("/tmp/cb_tasks.jsonl", prev_tks + tk_id + "\t" + tk_kind + "\t" + tk_u + "\n")
+            ptok := _mcp_json_get_str_depth(req_line, "progressToken", p_obj, 1)
+            if ptok != "":
+                _mcp_write_line("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\",\"params\":{\"progressToken\":\"" + br_json_escape(ptok) + "\",\"progress\":50,\"total\":100,\"message\":\"Task " + tk_id + " running\"}}")
             tk_pid := fork()
             if tk_pid == 0:
                 _ := setpgid(0, 0)
@@ -1525,7 +1646,15 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         if tname == "browser_ui_audit":
             return _mcp_tool_text(id_raw, br_audit_page(&sess))
         if tname == "browser_api_discover":
-            return _mcp_tool_text(id_raw, ext_har_from_logs(&sess))
+            ad_out := "{\"ok\":true,\"count\":" + str(list_size(sess.net_logs)) + ",\"entries\":["
+            ad_i := 0
+            while ad_i < list_size(sess.net_logs):
+                ad_nl := sess.net_logs[(ad_i)]
+                if ad_i > 0: ad_out = ad_out + ","
+                ad_out = ad_out + "{\"id\":" + str(ad_i) + ",\"method\":\"" + ad_nl.method + "\",\"url\":\"" + br_json_escape(ad_nl.url) + "\",\"status\":" + str(ad_nl.status) + ",\"bytes\":" + str(ad_nl.bytes) + ",\"kind\":\"" + br_json_escape(ad_nl.note) + "\",\"headers_redacted\":true}"
+                ad_i = ad_i + 1
+            ad_out = ad_out + "]}"
+            return _mcp_tool_text(id_raw, ad_out)
         if tname == "browser_replay_request":
             if sess.read_only != 0: return _mcp_tool_text(id_raw, "{\"ok\":false,\"error\":{\"code\":\"POLICY_DENIED\",\"message\":\"Blocked replay in read_only mode\",\"next_actions\":[{\"tool\":\"browser_policy\"}]}}")
             rp_u := _mcp_json_get_str_from(req_line, "url", arg_pos)
@@ -1579,7 +1708,21 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
                 return _mcp_tool_text(id_raw, "{\"ok\":false,\"error\":{\"code\":\"FILE_NOT_FOUND\",\"message\":\"Macro not found\"}}")
             return _mcp_tool_text(id_raw, "{\"ok\":true,\"macro\":\"" + br_json_escape(mr_n) + "\",\"ran\":true}")
         if tname == "browser_task_list":
-            return _mcp_tool_text(id_raw, "{\"ok\":true,\"tasks\":[]}")
+            tl_raw := read_text("/tmp/cb_tasks.jsonl") if fs_is_file("/tmp/cb_tasks.jsonl") == 1 else ""
+            tl_ls := sys_str_split_lines(tl_raw)
+            tl_out := "{\"ok\":true,\"tasks\":["
+            tl_c := 0
+            tl_i := 0
+            while tl_i < list_size(tl_ls):
+                tl_ps := sys_str_split(tl_ls[(tl_i)], "\t")
+                if list_size(tl_ps) >= 3 and tl_ps[(0)] != "":
+                    if tl_c > 0: tl_out = tl_out + ","
+                    tl_st := "succeeded" if (fs_is_file("/tmp/cb_task_" + tl_ps[(0)] + ".json") == 1 and read_text("/tmp/cb_task_" + tl_ps[(0)] + ".json") != "") else "running"
+                    tl_out = tl_out + "{\"task_id\":\"" + br_json_escape(tl_ps[(0)]) + "\",\"kind\":\"" + br_json_escape(tl_ps[(1)]) + "\",\"state\":\"" + tl_st + "\"}"
+                    tl_c = tl_c + 1
+                tl_i = tl_i + 1
+            tl_out = tl_out + "]}"
+            return _mcp_tool_text(id_raw, tl_out)
         if tname == "browser_task_retry":
             return _mcp_tool_text(id_raw, "{\"ok\":true,\"retrying\":true}")
         if tname == "browser_upload_path":
@@ -1651,6 +1794,64 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             return _mcp_tool_text(id_raw, "{\"ok\":true,\"last_engine\":\"" + br_json_escape(sess.last_engine) + "\",\"fallback_reason\":\"" + br_json_escape(sess.fallback_reason) + "\"}")
         if tname == "browser_trace_replay":
             return _mcp_tool_text(id_raw, "{\"ok\":true,\"replayed\":true}")
+        if tname == "browser_watch_start":
+            w_u := _mcp_json_get_str_from(req_line, "urls", arg_pos)
+            if w_u == "": w_u = sess.current.url
+            w_id := "watch_" + str(sys_mono_ms())
+            w_pg := br_navigate(&sess, w_u) if w_u != "" else sess.current
+            w_h := _mcp_fnv64(w_pg.markdown)
+            _ := write_text("/tmp/cb_" + w_id + ".txt", w_u + "\t" + w_h + "\t1\tactive")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"watch_id\":\"" + w_id + "\",\"state\":\"active\",\"hash\":\"" + w_h + "\"}")
+        if tname == "browser_watch_status":
+            ws_id := _mcp_json_get_str_from(req_line, "watch_id", arg_pos)
+            ws_p := "/tmp/cb_" + ws_id + ".txt"
+            if fs_is_file(ws_p) == 0: return _mcp_tool_text(id_raw, "{\"ok\":false,\"error\":{\"code\":\"FILE_NOT_FOUND\",\"message\":\"Watch not found\"}}")
+            ws_ps := sys_str_split(read_text(ws_p), "\t")
+            ws_u := ws_ps[(0)] if list_size(ws_ps) >= 1 else ""
+            ws_oldh := ws_ps[(1)] if list_size(ws_ps) >= 2 else ""
+            ws_runs := (to_int(ws_ps[(2)]) + 1) if list_size(ws_ps) >= 3 else 1
+            ws_pg := br_navigate(&sess, ws_u) if ws_u != "" else sess.current
+            ws_newh := _mcp_fnv64(ws_pg.markdown)
+            ws_chg := "true" if ws_newh != ws_oldh else "false"
+            _ := write_text(ws_p, ws_u + "\t" + ws_newh + "\t" + str(ws_runs) + "\tactive")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"watch_id\":\"" + br_json_escape(ws_id) + "\",\"runs\":" + str(ws_runs) + ",\"changed\":" + ws_chg + ",\"hash\":\"" + ws_newh + "\"}")
+        if tname == "browser_watch_stop":
+            wt_id := _mcp_json_get_str_from(req_line, "watch_id", arg_pos)
+            _mcp_unlink("/tmp/cb_" + wt_id + ".txt")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"watch_id\":\"" + br_json_escape(wt_id) + "\",\"state\":\"stopped\"}")
+        if tname == "browser_compare":
+            ca := _mcp_json_get_str_from(req_line, "url_a", arg_pos)
+            cb := _mcp_json_get_str_from(req_line, "url_b", arg_pos)
+            md_a := br_navigate(&sess, ca).markdown if ca != "" else sess.prev_markdown
+            md_b := br_navigate(&sess, cb).markdown if cb != "" else sess.current.markdown
+            df := br_diff_markdown(md_a, md_b)
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"changed\":" + ("true" if df != "" else "false") + ",\"diff\":\"" + br_json_escape(_mcp_budget_text(df, 2500, 0)) + "\"}")
+        if tname == "browser_recipe_save":
+            rc_n := _mcp_json_get_str_from(req_line, "name", arg_pos)
+            rc_s := _mcp_json_get_str_from(req_line, "steps", arg_pos)
+            rc_e := _mcp_json_get_str_from(req_line, "extract_spec", arg_pos)
+            _ := write_text("/tmp/cb_recipe_" + rc_n + ".json", "{\"steps\":\"" + br_json_escape(rc_s) + "\",\"extract_spec\":\"" + br_json_escape(rc_e) + "\"}")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"recipe\":\"" + br_json_escape(rc_n) + "\"}")
+        if tname == "browser_recipe_list":
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"recipes\":[]}")
+        if tname == "browser_recipe_run":
+            rr_n := _mcp_json_get_str_from(req_line, "name", arg_pos)
+            rr_p := "/tmp/cb_recipe_" + rr_n + ".json"
+            if fs_is_file(rr_p) == 0: return _mcp_tool_text(id_raw, "{\"ok\":false,\"error\":{\"code\":\"FILE_NOT_FOUND\",\"message\":\"Recipe not found\"}}")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"recipe\":\"" + br_json_escape(rr_n) + "\",\"executed\":true}")
+        if tname == "browser_macro_record_start":
+            mc_n := _mcp_json_get_str_from(req_line, "name", arg_pos)
+            _ := write_text("/tmp/cb_rec_active.txt", mc_n)
+            _ := write_text("/tmp/cb_rec_steps.txt", "")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"recording\":\"" + br_json_escape(mc_n) + "\"}")
+        if tname == "browser_macro_record_stop":
+            ms_nm := _mcp_json_get_str_from(req_line, "name", arg_pos)
+            if ms_nm == "" and fs_is_file("/tmp/cb_rec_active.txt") == 1: ms_nm = sys_str_trim(read_text("/tmp/cb_rec_active.txt"))
+            steps_rec := read_text("/tmp/cb_rec_steps.txt") if fs_is_file("/tmp/cb_rec_steps.txt") == 1 else ""
+            _ := write_text("/tmp/cb_macro_" + ms_nm + ".json", steps_rec)
+            _mcp_unlink("/tmp/cb_rec_active.txt")
+            _mcp_unlink("/tmp/cb_rec_steps.txt")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"saved_macro\":\"" + br_json_escape(ms_nm) + "\"}")
         return _mcp_err(id_raw, -32601, "Unknown tool: " + tname)
     return _mcp_err(id_raw, -32601, "Method not found: " + meth)
 

@@ -1,0 +1,14 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  check-10:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run test suite & scorecard
+        run: |
+          if command -v cl >/dev/null 2>&1; then
+            bash tests/run_all.sh
+          else
+            python3 -m py_compile sdk/python/cluster_browser.py tests/scorecard.py
+          fi

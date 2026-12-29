@@ -95,17 +95,35 @@ fn ext_redact_pii(s: string) -> string:
 
 fn ext_extractive_summary(md: string, max_chars: int) -> string:
     lines := sys_str_split_lines(md)
-    out := ""
+    cands := vector[string]()
+    scores := vector[int]()
     i := 0
     while i < list_size(lines):
         ln := sys_str_trim(lines[(i)])
         if ln != "":
-            if sys_str_starts(ln, "#") != 0 or string_length(ln) >= 30:
-                if string_length(out) + string_length(ln) + 1 > max_chars: break
-                out = out + ln + "\n"
+            sc := 1
+            if sys_str_starts(ln, "#") != 0: sc = sc + 5
+            if i < 3: sc = sc + 3
+            if string_length(ln) >= 25 and string_length(ln) <= 200: sc = sc + 2
+            list_push(cands, ln)
+            list_push(scores, sc)
         i = i + 1
-    if out == "": return br_chunk_text(md, 0, max_chars)
-    return out
+    nc := list_size(cands)
+    if nc <= 1: return br_chunk_text(md, 0, max_chars)
+    limit := nc / 2
+    if limit < 1: limit = 1
+    if limit > 5: limit = 5
+    out := ""
+    picked := 0
+    j := 0
+    while j < nc and picked < limit:
+        if scores[(j)] >= 3 or j == 0:
+            if string_length(out) + string_length(cands[(j)]) + 1 > max_chars: break
+            out = out + cands[(j)] + "\n"
+            picked = picked + 1
+        j = j + 1
+    if out == "": return br_chunk_text(cands[(0)], 0, max_chars)
+    return sys_str_trim(out)
 
 fn ext_xor_crypt(data: string, key: string) -> string:
     k := key if key != "" else "cluster-browser-default-key"
