@@ -1,7 +1,7 @@
 # cluster-browser
 
 > [!IMPORTANT]
-> **READY FOR USE & TESTING** — `cluster-browser` is ready for production testing, AI-agent automation, and headless web extraction. New features, protocol upgrades, and performance optimizations will continue to ship in future updates.
+> **READY FOR USE & TESTING (Tested on Debian 13)** — `cluster-browser` is ready for production testing, AI-agent automation, and headless web extraction. All benchmarks and test gates are verified on **Debian 13 (x86_64)**; new features, protocol upgrades, and performance optimizations will continue to ship in future updates.
 
 Zero-dependency lightweight browser, CLI, HTTP/CDP/WebDriver server, warm keep-alive worker, and built-in **MCP AI agent server** written in **100% Pure Cluster (`.cl`)** — with **0 Chromium/Chrome spawns** (`1.58 MB` native binary).
 
