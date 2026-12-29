@@ -185,15 +185,17 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
                 skip_tag = ""
             continue
 
+        is_self_close := 1 if (sys_str_ends(tag_trim, "/") != 0 or tname == "img" or tname == "br" or tname == "hr" or tname == "input" or tname == "meta" or tname == "link" or tname == "source" or tname == "track") else 0
         if is_close == 0:
-            if _br_is_hidden_tag(tag_trim) != 0:
+            if is_self_close == 0 and _br_is_hidden_tag(tag_trim) != 0:
                 hidden_depth = hidden_depth + 1
                 continue
             if hidden_depth > 0:
-                if tname != "br" and tname != "img" and tname != "input" and tname != "hr" and tname != "meta" and tname != "link":
+                if is_self_close == 0:
                     hidden_depth = hidden_depth + 1
                 continue
-            if tname == "script" or tname == "style" or tname == "noscript" or tname == "svg":
+            if tname == "script" or tname == "style" or tname == "svg":
+                if is_self_close != 0: continue
                 close_tag := "</" + tname
                 cpos := sys_str_find_from(html, close_tag, pos)
                 if cpos >= 0:

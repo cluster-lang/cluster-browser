@@ -8,7 +8,7 @@ jobs:
       - name: Run test suite & scorecard
         run: |
           if command -v cl >/dev/null 2>&1; then
-            bash tests/run_all.sh
+            bash scripts/check-10.sh
           else
-            python3 -m py_compile tests/scorecard.py
+            python3 -m py_compile tests/scorecard.py tests/content_truth_real.py tests/speed_truth_real.py tests/render_parity.py tests/coverage_report.py
           fi

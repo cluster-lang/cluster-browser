@@ -81,6 +81,7 @@ fn web_init_vm(&vm: JsVm, url: string, raw_html: string):
 
 fn web_pump_event_loop(&vm: JsVm, max_ticks: int):
     tick := 0
+    idle_ticks := 0
     while tick < max_ticks and vm.steps < vm.max_steps:
         did_work := 0
         if list_size(vm.microtasks) > 0:
@@ -105,7 +106,11 @@ fn web_pump_event_loop(&vm: JsVm, max_ticks: int):
             vm.timers_ms = nm
             _ := js_call(&vm, JsVal(kind: "fn", num_val: 0.0, str_val: "", ref_id: tfn), js_undef(), vector[JsVal]())
             did_work = 1
-        if did_work == 0: break
+        if did_work == 0:
+            idle_ticks = idle_ticks + 1
+            if idle_ticks >= 4: break
+        else:
+            idle_ticks = 0
         tick = tick + 1
 
 fn web_run_page_scripts(&sess: BrSession, url: string, raw_html: string) -> JsVm:

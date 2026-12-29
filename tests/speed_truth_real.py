@@ -2,11 +2,15 @@
 """B-T3: Real-Internet R12 Speed-Truth vs Measured Chromium (T3/T8/T9)."""
 import glob, json, os, shutil, statistics, subprocess, sys, time
 
-BIN = sys.argv[1] if len(sys.argv) > 1 else "./bin/cluster-browser"
+BIN = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("-") else "./bin/cluster-browser"
+OFFLINE = "--offline" in sys.argv
 ORACLE_DIR = os.path.join(os.path.dirname(__file__), "ref_oracle_real")
 CHROME = shutil.which("google-chrome") or shutil.which("chromium") or shutil.which("chromium-browser")
 
 def main():
+    if OFFLINE:
+        print("SPEED_TRUTH_REAL_SKIPPED_OFFLINE (not green)")
+        return
     oracles = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(ORACLE_DIR, "R*.json")))]
     assert len(oracles) == 12
 
