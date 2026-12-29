@@ -376,6 +376,7 @@ CORE_CNT=$(printf '{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n' | ./bin/clu
 [ "$CORE_CNT" -le 15 ]
 python3 tests/scorecard.py ./bin/cluster-browser
 python3 tests/parity_l1_l5.py ./bin/cluster-browser
+python3 tests/content_truth.py ./bin/cluster-browser
 echo "PASS: persistent-stdin MCP flush & conformance verified."
 
 # 4j. Large >180KB head before <body> (Wikipedia regression P3-02) & BOT_CHALLENGE detection (P3-11)

@@ -1340,7 +1340,10 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             parse_ok := 1 if pg_doc.title == "SelfTest" else 0
             return _mcp_tool_text(id_raw, "{\"ok\":" + ("true" if parse_ok != 0 else "false") + ",\"version\":\"1.0.0\",\"pure_cluster_only\":true,\"chromium_dependency\":false,\"engine_mode\":\"" + br_json_escape(sess.engine_mode) + "\",\"last_engine\":\"" + br_json_escape(sess.last_engine) + "\",\"self_test_parse\":" + ("true" if parse_ok != 0 else "false") + ",\"tabs\":" + str(list_size(sess.tabs)) + "}")
         if tname == "browser_engine_report":
-            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"pure-cluster\",\"chromium_spawns\":0,\"es2023_vm\":true,\"canvas2d_pixel_buffer\":true,\"webgl_software_fb\":true,\"shadow_dom\":true,\"iframe_srcdoc\":true,\"observers\":true}")
+            cb_len := string_length(sess.current.markdown)
+            is_emp := "true" if (cb_len == 0 or sess.current.status >= 500 or sess.current.status == 0) else "false"
+            is_tr := "true" if sess.fallback_reason == "js_budget_exceeded" else "false"
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"pure-cluster\",\"chromium_spawns\":0,\"es2023_vm\":true,\"canvas2d_pixel_buffer\":true,\"webgl_software_fb\":true,\"shadow_dom\":true,\"iframe_srcdoc\":true,\"observers\":true,\"last_navigate\":{\"url\":\"" + br_json_escape(sess.current.url) + "\",\"status\":" + str(sess.current.status) + ",\"content_bytes\":" + str(cb_len) + ",\"empty\":" + is_emp + ",\"truncated\":" + is_tr + ",\"fallback_reason\":\"" + br_json_escape(sess.fallback_reason) + "\"}}")
         if tname == "browser_checkpoint":
             cname := _mcp_json_get_str_from(req_line, "name", arg_pos)
             if cname == "": cname = "default"

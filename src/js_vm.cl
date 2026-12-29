@@ -193,6 +193,7 @@ fn js_dom_wrap(&vm: JsVm, nid: int) -> JsVal:
     js_obj_set(&vm, o, "appendChild", js_native("dom.appendChild", nid))
     js_obj_set(&vm, o, "removeChild", js_native("dom.removeChild", nid))
     js_obj_set(&vm, o, "insertBefore", js_native("dom.insertBefore", nid))
+    js_obj_set(&vm, o, "insertAdjacentHTML", js_native("dom.insertAdjacentHTML", nid))
     js_obj_set(&vm, o, "setAttribute", js_native("dom.setAttribute", nid))
     js_obj_set(&vm, o, "getAttribute", js_native("dom.getAttribute", nid))
     js_obj_set(&vm, o, "addEventListener", js_native("dom.addEventListener", nid))
@@ -1141,9 +1142,64 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
             return st_o
         if nm == "dom.MutationObserver":
             mo := js_new_obj(&vm, -1)
-            js_obj_set(&vm, mo, "observe", js_native("dom.noop", 0))
+            js_obj_set(&vm, mo, "__cb", a0)
+            js_obj_set(&vm, mo, "observe", js_native("dom.obsObserve", mo.ref_id))
             js_obj_set(&vm, mo, "disconnect", js_native("dom.noop", 0))
             return mo
+        if nm == "dom.obsObserve":
+            m_obj := JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id)
+            m_cb := js_obj_get(&vm, m_obj, "__cb")
+            if m_cb.kind == "fn":
+                ents := js_new_arr(&vm)
+                ent := js_new_obj(&vm, -1)
+                js_obj_set(&vm, ent, "target", a0)
+                js_obj_set(&vm, ent, "isIntersecting", js_bool(1))
+                cr_o := js_new_obj(&vm, -1)
+                js_obj_set(&vm, cr_o, "width", js_num(800.0))
+                js_obj_set(&vm, cr_o, "height", js_num(600.0))
+                js_obj_set(&vm, ent, "contentRect", cr_o)
+                list_push(vm.arrs[(ents.ref_id)].items, ent)
+                _ := js_call(&vm, m_cb, m_obj, [ents, m_obj])
+            return js_undef()
+        if nm == "dom.insertAdjacentHTML":
+            dom_parse_html_into(&vm.dom, callee.ref_id, js_to_str(&vm, a1))
+            return js_undef()
+        if nm == "web.XMLHttpRequest":
+            xh := js_new_obj(&vm, -1)
+            js_obj_set(&vm, xh, "__method", js_str("GET"))
+            js_obj_set(&vm, xh, "__url", js_str(""))
+            js_obj_set(&vm, xh, "status", js_num(0.0))
+            js_obj_set(&vm, xh, "responseText", js_str(""))
+            js_obj_set(&vm, xh, "open", js_native("xhr.open", xh.ref_id))
+            js_obj_set(&vm, xh, "send", js_native("xhr.send", xh.ref_id))
+            return xh
+        if nm == "xhr.open":
+            xo := JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id)
+            js_obj_set(&vm, xo, "__method", js_str(_js_str_upper(js_to_str(&vm, a0))))
+            js_obj_set(&vm, xo, "__url", js_str(br_resolve_url(vm.cur_url, js_to_str(&vm, a1))))
+            return js_undef()
+        if nm == "xhr.send":
+            xo := JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id)
+            xm := js_to_str(&vm, js_obj_get(&vm, xo, "__method"))
+            xu := js_to_str(&vm, js_obj_get(&vm, xo, "__url"))
+            xs := BrSession(
+                current: BrPage(url: "", status: 0, title: "", markdown: "", citations_md: "", raw_html: "", elems: vector[BrElem](), forms: vector[BrForm](), security_warnings: vector[string]()),
+                prev_markdown: "", history: vector[string](), forward_stack: vector[string](),
+                tabs: vector[BrTab](), active_tab: 0, cookies: vm.cookies,
+                storage: vector[BrKv](), custom_headers: vm.custom_headers, net_logs: vector[BrNetLog](),
+                http_cache: vector[BrCacheItem](), blocked_ads: 0, adblock: 0, allow_localhost: vm.allow_localhost,
+                read_only: vm.read_only, allow_domains: vm.allow_domains, block_domains: vm.block_domains,
+                audit_log_path: "", profile_dir: "", proxy_url: "", max_body_bytes: 1048576
+            )
+            xst := [200]
+            xfu := [xu]
+            xbody := br_fetch_raw(&xs, xu, xm, js_to_str(&vm, a0), &xst, &xfu)
+            list_push(vm.api_logs, BrNetLog(xfu[(0)], xm, xst[(0)], 1, string_length(xbody), "page_api"))
+            js_obj_set(&vm, xo, "status", js_num(float(xst[(0)])))
+            js_obj_set(&vm, xo, "responseText", js_str(xbody))
+            xol := js_obj_get(&vm, xo, "onload")
+            if xol.kind == "fn": _ := js_call(&vm, xol, xo, vector[JsVal]())
+            return js_undef()
         if nm == "dom.createDocumentFragment":
             fid := dom_create_element(&vm.dom, "div")
             return js_dom_wrap(&vm, fid)

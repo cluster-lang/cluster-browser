@@ -67,6 +67,7 @@ fn web_init_vm(&vm: JsVm, url: string, raw_html: string):
     js_env_def(&vm, vm.global_env, "PerformanceObserver", js_native("dom.MutationObserver", 0))
     js_env_def(&vm, vm.global_env, "AbortController", js_native("web.AbortController", 0))
     js_env_def(&vm, vm.global_env, "FormData", js_native("web.FormData", 0))
+    js_env_def(&vm, vm.global_env, "XMLHttpRequest", js_native("web.XMLHttpRequest", 0))
     js_env_def(&vm, vm.global_env, "CustomEvent", js_native("web.CustomEvent", 0))
     js_env_def(&vm, vm.global_env, "Image", js_native("web.Image", 0))
     js_env_def(&vm, vm.global_env, "requestAnimationFrame", js_native("timer.setTimeout", 0))
