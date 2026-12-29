@@ -74,7 +74,7 @@ fn _br_first_pos_arg(start_idx: int) -> string:
         i = i + 1
     return ""
 
-fn _br_load_page(&sess: BrSession) -> BrPage:
+fn _br_load_page_fast(&sess: BrSession, raw_only: int) -> BrPage:
     lit := sys_arg_get("--html", "")
     no_js := sys_arg_has("--no-js")
     wait_sel := sys_arg_get("--wait-for", "")
@@ -84,7 +84,17 @@ fn _br_load_page(&sess: BrSession) -> BrPage:
         u := target_u if target_u != "" else "about:blank"
         pg = br_parse_html(u, 200, lit)
     elif target_u != "":
-        pg = br_navigate(&sess, target_u)
+        st := [200]
+        fu := [target_u]
+        html := br_fetch_raw(&sess, target_u, "GET", "", &st, &fu)
+        has_js := 1 if (sys_str_find_from(html, "<script", 0) >= 0 or sys_str_find_from(html, "<SCRIPT", 0) >= 0) else 0
+        if st[(0)] < 500 and html != "" and no_js == 0 and has_js != 0 and string_length(html) <= 65536:
+            vm_c := web_run_page_scripts(&sess, fu[(0)], html)
+            mh_c := dom_serialize_html(&vm_c.dom, 0)
+            if mh_c != "": html = mh_c
+        if raw_only != 0:
+            return BrPage(fu[(0)], st[(0)], "", "", "", html, vector[BrElem](), vector[BrForm](), vector[string]())
+        pg = br_parse_html(fu[(0)], st[(0)], html)
     if lit != "" and no_js == 0:
         vm := web_run_page_scripts(&sess, pg.url, pg.raw_html)
         if wait_sel != "":
@@ -98,6 +108,9 @@ fn _br_load_page(&sess: BrSession) -> BrPage:
             dt := js_obj_get(&vm, js_env_get(&vm, vm.global_env, "document"), "title")
             if dt.kind == "str" and dt.str_val != "": pg.title = dt.str_val
     return pg
+
+fn _br_load_page(&sess: BrSession) -> BrPage:
+    return _br_load_page_fast(&sess, 0)
 
 fn _br_parse_vp(vp: string, &wh: vector[int]):
     x := sys_str_find_from(vp, "x", 0)
@@ -219,8 +232,8 @@ fn main() -> int:
         if argc >= 2: port = to_int(sys_arg(1))
         return mcp_serve_http(&sess, port)
     if cmd == "html":
-        pg := _br_load_page(&sess)
         sel := sys_arg_get("--selector", "")
+        pg := _br_load_page_fast(&sess, 1 if sel == "" else 0)
         out_h := br_extract_selector(&pg, sel) if sel != "" else pg.raw_html
         if sys_arg_has("--json") != 0: put "{\"url\":\"" + br_json_escape(pg.url) + "\",\"html\":\"" + br_json_escape(out_h) + "\"}"
         else: put out_h

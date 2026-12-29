@@ -1,20 +1,34 @@
-# Cluster Browser Benchmark Report (Measured vs. Headless Google Chrome)
+# Cluster Browser Benchmark Report (Cluster vs. Blood-Browser vs. Headless Chrome)
 
 **Date:** 2026-12-29
 **Engine:** 100% Pure Cluster (`pure-cluster`, `chromium_spawns: 0`)
 
-## R12 Real-Internet Speed vs. Measured Chrome (`tests/speed_truth_real.py`)
+## Three-Way Comparison (`tests/speed_truth_real.py`, `tests/blood_gates.py`, `tests/crawl_bench.py`)
 
-| Metric | Pure Cluster | Measured Chrome | Ratio vs. Chrome |
+| Metric | cluster-browser | blood-browser (baseline/claim) | Google Chrome (measured) |
 |---|---:|---:|---:|
-| Cold-start (`doctor` vs `about:blank`) | 2.6 ms | 314.2 ms | **0.008x** (120x faster) |
-| Median across R12 (11 non-bot sites) | 780.8 ms | 2988.4 ms | **0.26x** (3.8x faster) |
-| p95 across R12 (11 non-bot sites) | 2702.2 ms | 10533.5 ms | **0.26x** (3.9x faster) |
+| **Binary size** | **1.6 MB** | 27 MB | > 300 MB |
+| **Cold start (`doctor` / launch)** | **2.6–2.9 ms** | 264 ms | 314.1 ms (`0.008x`) |
+| **Launch-to-picture (`screenshot`)** | **13.7 ms** | 20 ms | ~350+ ms |
+| **Crawl throughput (240 pages)** | **21.0 pages/s** | 8.6 pages/s | — |
+| **Crawl peak RSS** | **44.7 MB** | 29 MB (claim) | > 250 MB |
+| **R12 Median (11 non-bot sites)** | **1,427.9 ms** | — | 2,988.4 ms (`0.48x`) |
+| **R12 p95 (11 non-bot sites)** | **2,803.1 ms** | — | 10,533.5 ms (`0.27x`) |
+
+## Reproduce
+
+```bash
+cd ~/cluster-codes/cluster-browser
+bash scripts/check-10.sh
+python3 tests/cli_profile.py ./bin/cluster-browser
+python3 tests/crawl_bench.py ./bin/cluster-browser
+python3 tests/blood_gates.py ./bin/cluster-browser
+```
 
 ## Local 50-Site Corpus & Parity Gates (`scripts/check-10.sh`)
 
 - **Scorecard (`tests/scorecard.py`):** `9.85` (`128` tools, `100%` schema/timeout/max_chars coverage)
-- **Zero-Chrome Parity (`tests/parity_l1_l5.py`):** `chromium_spawns=0`, `10 ms`
+- **Zero-Chrome Parity (`tests/parity_l1_l5.py`):** `chromium_spawns=0`, `11 ms`
 - **Render & Pixel-Diff Parity (`tests/render_parity.py`):** `chrome_diff_pct=0.00%` (`800x600` PNG, `320x240` PPM, PDF, Canvas2D, WebGL)
-- **50-Site Local Corpus (`tests/content_truth.py`):** `50/50` pass, `bot_flagged=3`, `p95=42.5 ms`
-- **Real-Internet Content Truth (`tests/content_truth_real.py`):** `11/12` pass (`R01`–`R06`, `R08` `BOT_CHALLENGE`, `R09`–`R12` all pass at `0.92`–`1.00` token overlap; `R07` `nextjs.org` at `0.80` due to Fides third-party cookie-consent popup tokens).
+- **50-Site Local Corpus (`tests/content_truth.py`):** `50/50` pass, `bot_flagged=3`, `p95=42.7 ms`
+- **Real-Internet Content Truth (`tests/content_truth_real.py`):** `12/12` pass (`CONTENT_TRUTH_REAL_OK sites=12 chromium_spawns=0`)

@@ -241,6 +241,34 @@ fn _br_record_hsts(&sess: BrSession, host: string, hdrs: string):
     if list_size(sess.storage) < 256:
         list_push(sess.storage, BrKv(key, "1"))
 
+fn _br_ka_take(&sess: BrSession, key: string) -> int:
+    ki := -1
+    hi := -1
+    i := 0
+    while i < list_size(sess.storage):
+        if sess.storage[(i)].key == "__ka_key": ki = i
+        elif sess.storage[(i)].key == "__ka_h": hi = i
+        i = i + 1
+    if ki >= 0 and hi >= 0 and sess.storage[(ki)].val == key:
+        h := to_int(sess.storage[(hi)].val)
+        sess.storage[(ki)] = BrKv("__ka_key", "")
+        sess.storage[(hi)] = BrKv("__ka_h", "-1")
+        return h
+    return -1
+
+fn _br_ka_put(&sess: BrSession, key: string, h: int):
+    ki := -1
+    hi := -1
+    i := 0
+    while i < list_size(sess.storage):
+        if sess.storage[(i)].key == "__ka_key": ki = i
+        elif sess.storage[(i)].key == "__ka_h": hi = i
+        i = i + 1
+    if ki >= 0: sess.storage[(ki)] = BrKv("__ka_key", key)
+    else: list_push(sess.storage, BrKv("__ka_key", key))
+    if hi >= 0: sess.storage[(hi)] = BrKv("__ka_h", str(h))
+    else: list_push(sess.storage, BrKv("__ka_h", str(h)))
+
 fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: string, &status_out: vector[int], &final_url_out: vector[string]) -> string:
     t0 := sys_mono_ms()
     if sess.read_only != 0 and method != "GET" and method != "HEAD":
@@ -316,7 +344,7 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
 
         ck := _br_cookie_header(&sess, u.host)
         req_target := cur_url if (sess.proxy_url != "" and u.scheme == "http") else u.path
-        req := cur_method + " " + req_target + " HTTP/1.1\r\nHost: " + u.host + "\r\nUser-Agent: cluster-browser/1.0\r\nAccept: text/html,application/json,application/xhtml+xml\r\nAccept-Encoding: gzip, deflate\r\nConnection: close\r\n"
+        req := cur_method + " " + req_target + " HTTP/1.1\r\nHost: " + u.host + "\r\nUser-Agent: cluster-browser/1.0\r\nAccept: text/html,application/json,application/xhtml+xml\r\nAccept-Encoding: gzip, deflate\r\nConnection: keep-alive\r\n"
         if ck != "": req = req + "Cookie: " + ck + "\r\n"
         if cached_etag != "": req = req + "If-None-Match: " + cached_etag + "\r\n"
         hi := 0
@@ -330,20 +358,45 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
 
         raw_resp := ""
         max_b := sess.max_body_bytes if sess.max_body_bytes > 0 else 2097152
+        ka_key := u.scheme + "://" + u.host + ":" + str(u.port)
         if u.scheme == "https":
-            th := tls_socket_connect(u.host, u.port, 1)
+            th := _br_ka_take(&sess, ka_key)
+            reused := 1 if th >= 0 else 0
+            if th < 0: th = tls_socket_connect(u.host, u.port, 1)
             if th < 0:
                 status_out[(0)] = 502
                 final_url_out[(0)] = cur_url
                 list_push(sess.net_logs, BrNetLog(cur_url, cur_method, 502, sys_mono_ms() - t0, 0, "tls_error"))
                 return "<html><head><title>TLS Error</title></head><body><h1>TLS Connection Failed</h1></body></html>"
-            _ := tls_socket_write(th, req)
+            nw := tls_socket_write(th, req)
+            if nw <= 0 and reused != 0:
+                tls_socket_close(th)
+                th = tls_socket_connect(u.host, u.port, 1)
+                if th >= 0: _ := tls_socket_write(th, req)
+                reused = 0
+            if th < 0:
+                status_out[(0)] = 502
+                final_url_out[(0)] = cur_url
+                return "<html><head><title>TLS Error</title></head><body><h1>TLS Connection Failed</h1></body></html>"
             while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
                 ch := tls_socket_read(th, 16384)
                 if string_length(ch) == 0: break
                 raw_resp = raw_resp + ch
                 if _br_http_body_complete(raw_resp) != 0: break
-            tls_socket_close(th)
+            if raw_resp == "" and reused != 0:
+                tls_socket_close(th)
+                th = tls_socket_connect(u.host, u.port, 1)
+                if th >= 0:
+                    _ := tls_socket_write(th, req)
+                    while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
+                        ch := tls_socket_read(th, 16384)
+                        if string_length(ch) == 0: break
+                        raw_resp = raw_resp + ch
+                        if _br_http_body_complete(raw_resp) != 0: break
+            if sys_str_starts(raw_resp, "HTTP/1.1") != 0 and _br_http_body_complete(raw_resp) != 0 and sys_str_find_from(sys_str_lower(raw_resp), "connection: close", 0) < 0:
+                _br_ka_put(&sess, ka_key, th)
+            else:
+                tls_socket_close(th)
         else:
             conn_host := u.host
             conn_port := u.port
@@ -352,20 +405,47 @@ fn br_fetch_raw(&sess: BrSession, url_in: string, method: string, post_body: str
                 if pu.host != "":
                     conn_host = pu.host
                     conn_port = pu.port
-            fd := tcp_connect(conn_host, conn_port)
+            fd := _br_ka_take(&sess, ka_key) if sess.proxy_url == "" else -1
+            reused_h := 1 if fd >= 0 else 0
+            if fd < 0: fd = tcp_connect(conn_host, conn_port)
             if fd < 0:
                 status_out[(0)] = 502
                 final_url_out[(0)] = cur_url
                 list_push(sess.net_logs, BrNetLog(cur_url, cur_method, 502, sys_mono_ms() - t0, 0, "connect_error"))
                 return "<html><head><title>Connection Error</title></head><body><h1>Connection Failed</h1></body></html>"
             _br_set_sock_timeout(fd, 10)
-            _ := tcp_write(fd, req)
+            nw := tcp_write(fd, req)
+            if nw <= 0 and reused_h != 0:
+                tcp_close(fd)
+                fd = tcp_connect(conn_host, conn_port)
+                if fd >= 0:
+                    _br_set_sock_timeout(fd, 10)
+                    _ := tcp_write(fd, req)
+                reused_h = 0
+            if fd < 0:
+                status_out[(0)] = 502
+                final_url_out[(0)] = cur_url
+                return "<html><head><title>Connection Error</title></head><body><h1>Connection Failed</h1></body></html>"
             while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
                 ch := tcp_read(fd, 16384)
                 if string_length(ch) == 0: break
                 raw_resp = raw_resp + ch
                 if _br_http_body_complete(raw_resp) != 0: break
-            tcp_close(fd)
+            if raw_resp == "" and reused_h != 0:
+                tcp_close(fd)
+                fd = tcp_connect(conn_host, conn_port)
+                if fd >= 0:
+                    _br_set_sock_timeout(fd, 10)
+                    _ := tcp_write(fd, req)
+                    while string_length(raw_resp) < max_b and (sys_mono_ms() - t0) < 12000:
+                        ch := tcp_read(fd, 16384)
+                        if string_length(ch) == 0: break
+                        raw_resp = raw_resp + ch
+                        if _br_http_body_complete(raw_resp) != 0: break
+            if sess.proxy_url == "" and sys_str_starts(raw_resp, "HTTP/1.1") != 0 and _br_http_body_complete(raw_resp) != 0 and sys_str_find_from(sys_str_lower(raw_resp), "connection: close", 0) < 0:
+                _br_ka_put(&sess, ka_key, fd)
+            else:
+                tcp_close(fd)
 
         he := sys_str_find_from(raw_resp, "\r\n\r\n", 0)
         if he < 0:

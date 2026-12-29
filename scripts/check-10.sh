@@ -22,5 +22,7 @@ python3 tests/content_truth.py ./bin/cluster-browser
 python3 tests/content_truth_real.py ./bin/cluster-browser
 python3 tests/speed_truth.py ./bin/cluster-browser
 python3 tests/speed_truth_real.py ./bin/cluster-browser
+python3 tests/blood_gates.py ./bin/cluster-browser
+python3 tests/crawl_bench.py ./bin/cluster-browser
 bash tests/realweb_smoke.sh ./bin/cluster-browser
 echo "CHECK-10: ALL GATES GREEN (10/10)"

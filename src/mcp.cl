@@ -352,20 +352,71 @@ fn br_tab_switch(&sess: BrSession, tid: int) -> int:
     return 1
 
 fn br_crawl(&sess: BrSession, seed_url: string, max_pages: int) -> int:
-    pg0 := br_navigate(&sess, seed_url)
+    st0 := [200]
+    fu0 := [seed_url]
+    html0 := br_fetch_raw(&sess, seed_url, "GET", "", &st0, &fu0)
+    pg0 := br_parse_html(fu0[(0)], st0[(0)], html0)
+    br_index_page(&pg0)
     cnt := 1
     links := vector[string]()
     i := 0
-    while i < list_size(pg0.elems) and list_size(links) < max_pages:
+    while i < list_size(pg0.elems) and list_size(links) < max_pages - 1:
         e := pg0.elems[(i)]
         if e.kind == "link" and e.href != "" and e.href != seed_url:
             list_push(links, e.href)
         i = i + 1
-    li := 0
-    while li < list_size(links) and cnt < max_pages:
-        _ := br_navigate(&sess, links[(li)])
-        cnt = cnt + 1
-        li = li + 1
+    nlinks := list_size(links)
+    if nlinks == 0:
+        sess.current = pg0
+        _br_sync_tab(&sess)
+        return cnt
+
+    // WS-4.1: 4-worker parallel crawl pool with bounded per-worker RSS
+    nworkers := 4 if nlinks >= 8 else 1
+    if nworkers == 1:
+        li := 0
+        while li < nlinks and cnt < max_pages:
+            st := [200]
+            fu := [links[(li)]]
+            h := br_fetch_raw(&sess, links[(li)], "GET", "", &st, &fu)
+            if st[(0)] < 400 and h != "":
+                pg := br_parse_html(fu[(0)], st[(0)], h)
+                br_index_page(&pg)
+            cnt = cnt + 1
+            li = li + 1
+    else:
+        wpids := vector[int]()
+        wtag := str(getpid())
+        wi := 0
+        while wi < nworkers:
+            wf := "/tmp/cb_crawl_" + wtag + "_" + str(wi) + ".txt"
+            _ := write_text(wf, "0")
+            wp := fork()
+            if wp == 0:
+                wcnt := 0
+                li := wi
+                while li < nlinks:
+                    st := [200]
+                    fu := [links[(li)]]
+                    h := br_fetch_raw(&sess, links[(li)], "GET", "", &st, &fu)
+                    if st[(0)] < 400 and h != "":
+                        wcnt = wcnt + 1
+                    li = li + nworkers
+                _ := write_text(wf, str(wcnt))
+                _exit(0)
+            elif wp > 0:
+                list_push(wpids, wp)
+            wi = wi + 1
+        wi = 0
+        while wi < list_size(wpids):
+            wst := mem_alloc(8)
+            _ := waitpid(wpids[(wi)], wst, 0)
+            mem_free(wst)
+            wf := "/tmp/cb_crawl_" + wtag + "_" + str(wi) + ".txt"
+            if fs_is_file(wf) == 1:
+                cnt = cnt + to_int(sys_str_trim(read_text(wf)))
+                _mcp_unlink(wf)
+            wi = wi + 1
     sess.current = pg0
     _br_sync_tab(&sess)
     return cnt
@@ -829,7 +880,7 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             _mcp_add_tool(&out_v, &cnt, allow_csv, "links", "{\"name\":\"links\",\"description\":\"List page links\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}")
             _mcp_add_tool(&out_v, &cnt, allow_csv, "evaluate", "{\"name\":\"evaluate\",\"description\":\"Evaluate ES6+ JS or DOM expression\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"expression\":{\"type\":\"string\"}},\"required\":[\"expression\"]}}")
             _mcp_add_tool(&out_v, &cnt, allow_csv, "screenshot", "{\"name\":\"screenshot\",\"description\":\"Capture viewport PNG screenshot\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}")
-            _mcp_add_tool(&out_v, &cnt, allow_csv, "browser_console", "{\"name\":\"browser_console\",\"description\":\"Return page console.log messages\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "browser_console", "{\"name\":\"browser_console\",\"description\":\"Return page console.log messages\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"},\"max_chars\":{\"type\":\"integer\"}}}}")
             _mcp_add_tool(&out_v, &cnt, allow_csv, "browser_download", "{\"name\":\"browser_download\",\"description\":\"Download URL to local path\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"url\",\"path\"]}}")
             return _mcp_ok(id_raw, _mcp_enrich_tools(out_v[(0)] + "]}"))
         tools := "{\"tools\":["
@@ -861,7 +912,7 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         tools = tools + "{\"name\":\"browser_network_log\",\"description\":\"Return network telemetry JSON\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
         tools = tools + "{\"name\":\"browser_screenshot\",\"description\":\"Render Set-of-Mark PNG/PPM screenshot\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},"
         tools = tools + "{\"name\":\"browser_status\",\"description\":\"Get session status\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-        tools = tools + "{\"name\":\"browser_console\",\"description\":\"Run scripts and return console.log debug messages\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_console\",\"description\":\"Run scripts and return console.log debug messages\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"},\"max_chars\":{\"type\":\"integer\"}}}},"
         tools = tools + "{\"name\":\"browser_download\",\"description\":\"Download URL to local file path\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"url\",\"path\"]}},"
         tools = tools + "{\"name\":\"browser_audit\",\"description\":\"Run frontend+backend smoke audit (HTTP status, JS errors, desktop+mobile layout overflow, links)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
         tools = tools + "{\"name\":\"browser_set_header\",\"description\":\"Set custom HTTP request header (e.g. Authorization) for backend API testing\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"name\",\"value\"]}},"
