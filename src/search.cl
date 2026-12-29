@@ -27,19 +27,26 @@ fn br_index_page(&pg: BrPage):
         snippet = substring(snippet, 0, 400)
     row := _br_clean_tsv(pg.url) + "\t" + _br_clean_tsv(pg.title) + "\t" + snippet
     existing := read_text(ip) if fs_is_file(ip) == 1 else ""
-    lines := sys_str_split_lines(existing)
+    if string_length(existing) > 0:
+        nl0 := sys_str_find_from(existing, "\n", 0)
+        first := existing if nl0 < 0 else substring(existing, 0, nl0)
+        if sys_str_starts(first, pg.url + "\t") != 0:
+            return
     out := row + "\n"
-    i := 0
+    pos := 0
+    elen := string_length(existing)
     cnt := 0
-    while i < list_size(lines) and cnt < 1000:
-        ln := sys_str_trim(lines[(i)])
+    while pos < elen and cnt < 64:
+        nl := sys_str_find_from(existing, "\n", pos)
+        if nl < 0: nl = elen
+        ln := sys_str_trim(substring(existing, pos, nl - pos))
+        pos = nl + 1
         if ln != "":
             tab1 := sys_str_find_from(ln, "\t", 0)
             u := ln if tab1 < 0 else substring(ln, 0, tab1)
             if u != pg.url:
                 out = out + ln + "\n"
                 cnt = cnt + 1
-        i = i + 1
     _ := write_text(ip, out)
 
 fn br_index_stats() -> string:
