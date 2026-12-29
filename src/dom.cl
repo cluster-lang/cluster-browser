@@ -97,6 +97,7 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
         t_close := sys_str_find_from(html, "</title", t_gt) if t_gt >= 0 else -1
         if t_gt >= 0 and t_close > t_gt:
             title = _br_collapse_ws(_br_decode_entities(substring(html, t_gt + 1, t_close - t_gt - 1)))
+    have_pre_title := 1 if title != "" else 0
     body_idx := sys_str_find_from(html, "<body", 0)
     if body_idx < 0: body_idx = sys_str_find_from(html, "<BODY", 0)
     if body_idx > 0 and n_full > 65536:
@@ -181,7 +182,7 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
                 in_skip = 1
                 skip_tag = tname
             elif tname == "title":
-                in_title = 1
+                if have_pre_title == 0: in_title = 1
             elif tname == "h1": md = md + "\n# "; cit_md = cit_md + "\n# "
             elif tname == "h2": md = md + "\n## "; cit_md = cit_md + "\n## "
             elif tname == "h3": md = md + "\n### "; cit_md = cit_md + "\n### "

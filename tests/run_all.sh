@@ -300,8 +300,16 @@ try:
         (13, "tools/call", {"name": "browser_form_scan", "arguments": {}}),
         (14, "tools/call", {"name": "browser_policy", "arguments": {"allow_localhost": True}}),
         (15, "tools/call", {"name": "browser_doctor", "arguments": {}}),
-        (16, "resources/read", {"uri": "browser://current/page"}),
-        (17, "resources/read", {"uri": "browser://current/links"}),
+        (16, "tools/call", {"name": "browser_state", "arguments": {}}),
+        (17, "tools/call", {"name": "browser_find", "arguments": {"query": "Fast"}}),
+        (18, "tools/call", {"name": "browser_expect", "arguments": {"kind": "title_contains", "value": "Cluster Home"}}),
+        (19, "tools/call", {"name": "browser_fetch", "arguments": {"url": "http://127.0.0.1:19411/", "method": "GET"}}),
+        (20, "tools/call", {"name": "browser_set_header", "arguments": {"name": "X-Auth", "value": "tok42"}}),
+        (21, "tools/call", {"name": "browser_policy", "arguments": {"block_domains": "127.0.0.1"}}),
+        (22, "tools/call", {"name": "browser_navigate", "arguments": {"url": "http://127.0.0.1:19411/"}}),
+        (23, "tools/call", {"name": "browser_policy", "arguments": {"block_domains": ""}}),
+        (24, "resources/read", {"uri": "browser://current/page"}),
+        (25, "resources/read", {"uri": "browser://current/links"}),
     ]:
         line = json.dumps({"jsonrpc": "2.0", "id": mid, "method": meth, "params": params}) + "\n"
         p.stdin.write(line.encode())
@@ -316,6 +324,15 @@ try:
             assert len(txt) <= 1024, f"Snapshot exceeded budget: {len(txt)} bytes"
             snap = json.loads(txt)
             assert "total_elements" in snap and "truncated" in snap, snap
+            assert snap["title"] == "Cluster Home", f"Duplicate title bug: {snap['title']!r}"
+        if mid == 18:
+            assert '"ok":true' in data["result"]["content"][0]["text"], data
+        if mid == 19:
+            assert "HTTP 200" in data["result"]["content"][0]["text"], data
+        if mid == 20:
+            assert "Set header X-Auth" in data["result"]["content"][0]["text"], data
+        if mid == 22:
+            assert "Domain Blocked" in data["result"]["content"][0]["text"], data
 finally:
     p.kill()
     p.wait()
