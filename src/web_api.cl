@@ -96,6 +96,11 @@ fn web_pump_event_loop(&vm: JsVm, max_ticks: int):
 fn web_run_page_scripts(&sess: BrSession, url: string, raw_html: string) -> JsVm:
     vm := js_new_vm()
     vm.allow_localhost = sess.allow_localhost
+    vm.read_only = sess.read_only
+    vm.allow_domains = sess.allow_domains
+    vm.block_domains = sess.block_domains
+    vm.custom_headers = sess.custom_headers
+    vm.cookies = sess.cookies
     web_init_vm(&vm, url, raw_html)
     scripts := dom_query_all(&vm.dom, 0, "script")
     t_start := sys_mono_ms()

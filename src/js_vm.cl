@@ -63,6 +63,11 @@ model JsVm:
     cur_url: string
     cookie_str: string
     allow_localhost: int
+    read_only: int
+    allow_domains: vector[string]
+    block_domains: vector[string]
+    custom_headers: vector[BrKv]
+    cookies: vector[BrCookie]
 
 fn js_undef() -> JsVal:
     return JsVal(kind: "undef", num_val: 0.0, str_val: "", ref_id: -1)
@@ -359,7 +364,9 @@ fn js_new_vm() -> JsVm:
         ret_flag: 0, ret_val: js_undef(), brk_flag: 0, cont_flag: 0,
         throw_flag: 0, throw_val: js_undef(), microtasks: vector[int](),
         timers_fn: vector[int](), timers_ms: vector[int](), logs: vector[string](), errors: vector[string](),
-        cur_url: "about:blank", cookie_str: "", allow_localhost: 0
+        cur_url: "about:blank", cookie_str: "", allow_localhost: 0,
+        read_only: 0, allow_domains: vector[string](), block_domains: vector[string](),
+        custom_headers: vector[BrKv](), cookies: vector[BrCookie]()
     )
     vm.global_env = _vm_env_new(&vm, -1)
     g := js_new_obj(&vm, -1)
@@ -1057,10 +1064,10 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
             fsess := BrSession(
                 current: BrPage(url: "", status: 0, title: "", markdown: "", citations_md: "", raw_html: "", elems: vector[BrElem](), forms: vector[BrForm](), security_warnings: vector[string]()),
                 prev_markdown: "", history: vector[string](), forward_stack: vector[string](),
-                tabs: vector[BrTab](), active_tab: 0, cookies: vector[BrCookie](),
-                storage: vector[BrKv](), custom_headers: vector[BrKv](), net_logs: vector[BrNetLog](),
+                tabs: vector[BrTab](), active_tab: 0, cookies: vm.cookies,
+                storage: vector[BrKv](), custom_headers: vm.custom_headers, net_logs: vector[BrNetLog](),
                 http_cache: vector[BrCacheItem](), blocked_ads: 0, adblock: 0, allow_localhost: vm.allow_localhost,
-                read_only: 0, allow_domains: vector[string](), block_domains: vector[string](),
+                read_only: vm.read_only, allow_domains: vm.allow_domains, block_domains: vm.block_domains,
                 audit_log_path: "", profile_dir: "", proxy_url: "", max_body_bytes: 1048576
             )
             fst := [200]
@@ -1090,10 +1097,10 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
                         fsess := BrSession(
                             current: BrPage(url: "", status: 0, title: "", markdown: "", citations_md: "", raw_html: "", elems: vector[BrElem](), forms: vector[BrForm](), security_warnings: vector[string]()),
                             prev_markdown: "", history: vector[string](), forward_stack: vector[string](),
-                            tabs: vector[BrTab](), active_tab: 0, cookies: vector[BrCookie](),
-                            storage: vector[BrKv](), custom_headers: vector[BrKv](), net_logs: vector[BrNetLog](),
+                            tabs: vector[BrTab](), active_tab: 0, cookies: vm.cookies,
+                            storage: vector[BrKv](), custom_headers: vm.custom_headers, net_logs: vector[BrNetLog](),
                             http_cache: vector[BrCacheItem](), blocked_ads: 0, adblock: 0, allow_localhost: vm.allow_localhost,
-                            read_only: 0, allow_domains: vector[string](), block_domains: vector[string](),
+                            read_only: vm.read_only, allow_domains: vm.allow_domains, block_domains: vm.block_domains,
                             audit_log_path: "", profile_dir: "", proxy_url: "", max_body_bytes: 1048576
                         )
                         fst := [200]

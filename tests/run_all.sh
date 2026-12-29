@@ -310,8 +310,21 @@ try:
         (23, "tools/call", {"name": "browser_policy", "arguments": {"block_domains": ""}}),
         (24, "resources/read", {"uri": "browser://current/page"}),
         (25, "resources/read", {"uri": "browser://current/links"}),
+        (26, "resources/read", {"uri": "browser://state"}),
+        (27, "tools/call", {"name": "browser_find", "arguments": {"query": "zzzz_no_such_token_99"}}),
+        (28, "tools/call", {"name": "browser_query", "arguments": {"question": "zzzz_no_such_token_99"}}),
+        (29, "tools/call", {"name": "browser_checkpoint", "arguments": {"name": "cp1"}}),
+        (30, "tools/call", {"name": "browser_form_plan", "arguments": {"form_id": 0}}),
+        (31, "tools/call", {"name": "browser_form_fill", "arguments": {"form_id": 0, "fields": "q=nosubmit"}}),
+        (32, "tools/call", {"name": "browser_evidence_add", "arguments": {"quote": "Fast zero-dep", "note": "n1", "tags": "t1"}}),
+        (33, "tools/call", {"name": "browser_evidence_export", "arguments": {"format": "jsonl"}}),
+        (34, "tools/call", {"name": "browser_restore", "arguments": {"name": "cp1"}}),
+        (35, "tools/call", {"name": "browser_policy", "arguments": {"read_only": True}}),
+        (36, "tools/call", {"name": "browser_eval", "arguments": {"script": "let r=0; fetch('http://127.0.0.1:19411/search?q=x',{method:'POST',body:'a=1'}).then(res=>{r=res.status;}); r"}}),
     ]:
         line = json.dumps({"jsonrpc": "2.0", "id": mid, "method": meth, "params": params}) + "\n"
+        if mid == 35:
+            line = '{"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"arguments":{"read_only": true},"name":"browser_policy"}}\n'
         p.stdin.write(line.encode())
         p.stdin.flush()
         r, _, _ = select.select([p.stdout], [], [], 4.0)
@@ -333,6 +346,16 @@ try:
             assert "Set header X-Auth" in data["result"]["content"][0]["text"], data
         if mid == 22:
             assert "Domain Blocked" in data["result"]["content"][0]["text"], data
+        if mid in (27, 28):
+            assert '"matches":[]' in data["result"]["content"][0]["text"], data
+        if mid == 31:
+            assert '"submitted":false' in data["result"]["content"][0]["text"], data
+        if mid == 33:
+            assert "Fast zero-dep" in data["result"]["content"][0]["text"], data
+        if mid == 35:
+            assert '"read_only":1' in data["result"]["content"][0]["text"], data
+        if mid == 36:
+            assert data["result"]["content"][0]["text"].strip() == "403", f"JS fetch bypassed read_only: {data}"
 finally:
     p.kill()
     p.wait()

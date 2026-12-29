@@ -282,10 +282,10 @@ fn br_filter_bm25(md: string, query: string) -> string:
                 tm := sys_str_trim(terms[(ti)])
                 if tm != "" and sys_str_find_from(low, tm, 0) >= 0: sc = sc + 1
                 ti = ti + 1
-            if sc > 0 or sys_str_starts(ln, "#") != 0:
+            if sc > 0:
                 out = out + ln + "\n"
         i = i + 1
-    return out if out != "" else md
+    return out
 
 fn br_snapshot_json(&page: BrPage, offset: int, max_chars: int) -> string:
     mc := max_chars if max_chars > 0 else 6000
