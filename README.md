@@ -1,5 +1,8 @@
 # cluster-browser
 
+> [!WARNING]
+> **NOT READY FOR USE** — This project is under active development and testing. APIs, MCP tools, and browser behavior are experimental and subject to breaking changes.
+
 Zero-dependency lightweight browser, CLI, HTTP/CDP/WebDriver server, and built-in **MCP AI agent server** written in 100% Pure Cluster (`.cl`).
 
 ## Features
