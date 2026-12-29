@@ -58,6 +58,7 @@ fn _br_get_attr(tag_str: string, attr_name: string) -> string:
 
 fn _br_is_hidden_tag(tag_trim: string) -> int:
     low := sys_str_lower(tag_trim)
+    if sys_str_find_from(low, " id=\"s:", 0) >= 0: return 0
     if sys_str_find_from(low, " hidden", 0) >= 0: return 1
     if sys_str_find_from(low, "aria-hidden=\"true\"", 0) >= 0: return 1
     st := sys_str_lower(_br_get_attr(tag_trim, "style"))
