@@ -1,5 +1,6 @@
 // cluster-browser — 100% Pure-Cluster Lightweight Browser (Blood-Browser CLI + MCP AI Server + Web UI)
 import std.sysutil
+import std.net
 import model
 import net_fetch
 import dom
@@ -84,6 +85,22 @@ fn _br_load_page_fast(&sess: BrSession, raw_only: int) -> BrPage:
         u := target_u if target_u != "" else "about:blank"
         pg = br_parse_html(u, 200, lit)
     elif target_u != "":
+        if raw_only != 0 and no_js == 0:
+            wfd := tcp_connect("127.0.0.1", 18959)
+            if wfd >= 0:
+                _ := tcp_write(wfd, target_u + "\n")
+                wbuf := mem_alloc(262144)
+                wtot := 0
+                while wtot < 262143:
+                    wn := read(wfd, ptr_add(wbuf, wtot), 262143 - wtot)
+                    if wn <= 0: break
+                    wtot = wtot + wn
+                tcp_close(wfd)
+                if wtot > 0:
+                    whtml := str_from_parts(wbuf, wtot)
+                    mem_free(wbuf)
+                    return BrPage(target_u, 200, "", "", "", whtml, vector[BrElem](), vector[BrForm](), vector[string]())
+                mem_free(wbuf)
         st := [200]
         fu := [target_u]
         html := br_fetch_raw(&sess, target_u, "GET", "", &st, &fu)
@@ -224,6 +241,24 @@ fn main() -> int:
         if sys_arg_has("--mcp") != 0:
             return mcp_serve_http(&sess, uport)
         return br_webui_serve(&sess, uport, su, do_open)
+    if cmd == "warm":
+        wport := sys_arg_get_int("--port", 18959)
+        lfd := tcp_listen(wport)
+        if lfd < 0: return 1
+        while true:
+            cfd := tcp_accept(lfd)
+            if cfd < 0: continue
+            rb := mem_alloc(4096)
+            rn := read(cfd, rb, 4095)
+            if rn > 0:
+                wu := sys_str_trim(str_from_parts(rb, rn))
+                wst := [200]
+                wfu := [wu]
+                w_html := br_fetch_raw(&sess, wu, "GET", "", &wst, &wfu)
+                _ := tcp_write(cfd, w_html)
+            mem_free(rb)
+            tcp_close(cfd)
+        return 0
 
     if cmd == "--mcp" or cmd == "mcp":
         if sys_arg_get("--engine", "") == "": sess.engine_mode = "auto"

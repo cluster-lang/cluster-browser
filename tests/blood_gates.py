@@ -47,7 +47,24 @@ def main():
     finally:
         p.kill(); p.wait()
 
-    print(f"BLOOD_GATES_OK bin_mb={sz_mb:.2f} cold_ms={cold_med:.1f} shot_ms={shot_med:.1f} warm_read_ms={warm_med:.1f}")
+    # 5. Warm CLI loopback worker <= 150 ms on real https://example.com/ (WS-1.3)
+    wp = subprocess.Popen([BIN, "warm"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        time.sleep(0.15)
+        # Prime connection once, then measure 3 CLI html runs
+        subprocess.run([BIN, "html", "https://example.com/"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+        cli_warm_lats = []
+        for _ in range(3):
+            t0 = time.monotonic()
+            r = subprocess.run([BIN, "html", "https://example.com/"], capture_output=True, check=True)
+            assert b"Example Domain" in r.stdout
+            cli_warm_lats.append((time.monotonic() - t0) * 1000.0)
+        cli_warm_med = statistics.median(cli_warm_lats)
+        assert cli_warm_med <= 150.0, f"Warm CLI example.com {cli_warm_med:.1f}ms > 150.0ms"
+    finally:
+        wp.kill(); wp.wait()
+
+    print(f"BLOOD_GATES_OK bin_mb={sz_mb:.2f} cold_ms={cold_med:.1f} shot_ms={shot_med:.1f} warm_read_ms={warm_med:.1f} warm_cli_ms={cli_warm_med:.1f}")
 
 if __name__ == "__main__":
     main()
