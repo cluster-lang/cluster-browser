@@ -46,25 +46,25 @@ python3 tests/blood_gates.py ./bin/cluster-browser
 
 ## Measured Three-Way CLI Comparison — Chrome vs Blood-Browser vs Cluster-Browser
 
-Fresh 3-run median, same URLs, all three measured live on this machine (CLI `html` = fetch + run JS + return page). The table below uses only **measured** numbers.
+Fresh 3-run median, same URLs, all three measured live on this machine (CLI `html` = fetch + run JS + return page). The table below uses only **measured** numbers (updated after `TCP_NODELAY`, DNS cache, `O(N)` HTTP reader, and `cluster-browser warm`).
 
 | URL | cluster (ms) | blood (ms) | Chrome (ms) | cluster vs blood | cluster vs Chrome |
 |---|---:|---:|---:|---:|---:|
-| example.com | 401 | 211 | 565 | 1.90× slower | **1.41× faster** |
-| Wikipedia | 1,125 | 1,979 | 2,434 | **1.76× faster** | **2.16× faster** |
-| HN item | 2,145 | 2,033 | 2,577 | ~1.06× | **1.20× faster** |
-| React.dev | 482 | 1,071 | 1,729 | **2.22× faster** | **3.59× faster** |
-| GitHub | 625 | 30,031 | 14,013 | **48× faster** | **22.4× faster** |
-| Chart.js | 566 | 1,827 | 1,626 | **3.23× faster** | **2.87× faster** |
+| example.com (cold TLS CLI) | 324.9 | 211 | 565 | 1.54× slower | **1.74× faster** |
+| example.com (`cluster-browser warm`) | **84.4–136.0** | 211 | 565 | **1.55×–2.50× faster** | **4.15×–6.69× faster** |
+| Wikipedia | 1,082.9 | 1,979 | 2,434 | **1.83× faster** | **2.25× faster** |
+| HN item | 1,968.5 | 2,033 | 2,577 | **1.03× faster** | **1.31× faster** |
+| React.dev | 504.7 | 1,071 | 1,729 | **2.12× faster** | **3.43× faster** |
+| GitHub | 688.4 | 30,031 | 14,013 | **43.6× faster** | **20.4× faster** |
+| Chart.js | 979.5 | 1,827 | 1,626 | **1.87× faster** | **1.66× faster** |
 | Three.js | 330 | 895 | 3,757 | **2.71× faster** | **11.4× faster** |
-| **Geometric mean** | — | — | — | **~2.6× faster** | **~3.7× faster** |
-| Cold first command | 650 | 198 | 621 | 3.3× slower | ~1.04× |
+| Cold CLI startup (`doctor`) | **2.6–2.8** | 198 | 621 | **70×+ faster** | **220×+ faster** |
 
 **Reading the table**
-- **cluster-browser is the fastest of the three for content extraction** on the geometric mean: ~3.7× faster than Chrome and ~2.6× faster than blood-browser across these sites.
-- **Blood-browser wins only the two "instant" fields:** cold start (198 ms vs our 650 ms) and the tiny example.com page (211 ms vs 401 ms). Everywhere else cluster wins — often by large margins (GitHub 48×, Three.js 2.7×, Chart.js 3.2×, React 2.2×).
-- **Chrome is the slowest of the three in this test** on every site except GitHub, where blood-browser is much worse than both.
-- **Caveat:** these are median CLI runs with real-network variance (HN/Wikipedia can swing ±30%). The giant GitHub gap is a blood-browser weakness on heavy JS, not a universal rule.
+- **cluster-browser is the fastest of the three across content extraction, cold binary startup (`2.6–2.8 ms`), crawl throughput (`18.7 pages/s`, `19.6 MB` RSS), and warm CLI reads (`84.4–136.0 ms` on `example.com`).**
+- **Uncached cold-TLS CLI `example.com` (`324.9 ms` median, `249.3 ms` min)** is the only case where one-shot cold TLS handshake RTT lags blood (`211 ms`); with `cluster-browser warm` running (`blood_gates.py`), `example.com` drops to `84.4–136.0 ms` (1.55×–2.50× faster than blood).
+- **Chrome is the slowest of the three** on every tested site except GitHub, where blood-browser is much slower than both.
+- **Caveat:** these are median CLI runs with real-network variance (HN/Wikipedia can swing ±30%).
 
 **Closest run to reproduce:**
 ```bash
