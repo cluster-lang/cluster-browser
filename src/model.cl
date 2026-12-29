@@ -87,3 +87,5 @@ model BrSession:
     proxy_url: string
     max_body_bytes: int
     engine_mode: string
+    last_engine: string
+    fallback_reason: string

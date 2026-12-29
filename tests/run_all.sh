@@ -296,6 +296,12 @@ try:
         (9, "tools/call", {"name": "browser_session_save", "arguments": {"dir": prof}}),
         (10, "tools/call", {"name": "browser_session_load", "arguments": {"dir": prof}}),
         (11, "tools/call", {"name": "browser_cancel", "arguments": {"action_id": "x1"}}),
+        (12, "tools/call", {"name": "browser_read", "arguments": {"detail": "summary", "max_chars": 500}}),
+        (13, "tools/call", {"name": "browser_form_scan", "arguments": {}}),
+        (14, "tools/call", {"name": "browser_policy", "arguments": {"allow_localhost": True}}),
+        (15, "tools/call", {"name": "browser_doctor", "arguments": {}}),
+        (16, "resources/read", {"uri": "browser://current/page"}),
+        (17, "resources/read", {"uri": "browser://current/links"}),
     ]:
         line = json.dumps({"jsonrpc": "2.0", "id": mid, "method": meth, "params": params}) + "\n"
         p.stdin.write(line.encode())
@@ -315,6 +321,11 @@ finally:
     p.wait()
 PY
 echo "PASS: persistent-stdin MCP flush & conformance verified."
+
+# 4j. Large >180KB head before <body> (Wikipedia regression P3-02) & BOT_CHALLENGE detection (P3-11)
+python3 -c 'import sys; open(sys.argv[1],"w").write("<html><head><title>BigHead</title><style>" + ("x"*180000) + "</style></head><body><h1>Reached Body</h1><a href=\"/ok\">LinkOK</a></body></html>")' "$TMP/big.html"
+./bin/cluster-browser text "file://$TMP/big.html" --allow-localhost | grep -q "Reached Body"
+./bin/cluster-browser open --html "<html><head><title>Prove your humanity</title></head><body>Please verify</body></html>" | grep -q "Prove your humanity"
 
 # 5. Build Linux .deb package (if dpkg-deb is installed)
 bash packaging/linux/build_deb.sh

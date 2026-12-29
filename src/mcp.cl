@@ -21,6 +21,19 @@ extern fn waitpid(pid: int, status: ptr, opts: int) -> int
 extern fn alarm(secs: int) -> int
 extern fn _exit(code: int)
 extern fn getpid() -> int
+extern fn unlink(path: ptr) -> int
+extern fn kill(pid: int, sig: int) -> int
+
+fn _mcp_unlink(p: string):
+    n := string_length(p)
+    b := mem_alloc(n + 1)
+    i := 0
+    while i < n:
+        ptr_write_u8(ptr_add(b, i), byte_at(p, i))
+        i = i + 1
+    ptr_write_u8(ptr_add(b, n), 0)
+    _ := unlink(b)
+    mem_free(b)
 
 fn _mcp_safe_shell_url(u: string) -> int:
     if u == "": return 0
@@ -37,7 +50,7 @@ fn _mcp_safe_shell_url(u: string) -> int:
 fn _br_chromium_dump_dom(u: string) -> string:
     if _mcp_safe_shell_url(u) == 0: return ""
     tmp_p := "/tmp/cb_chrome_dom_" + str(getpid()) + ".html"
-    cmd := f"(timeout -k 1 7 chromium --headless --no-sandbox --disable-gpu --dump-dom --virtual-time-budget=2000 '{u}' > {tmp_p} 2>/dev/null || timeout -k 1 7 google-chrome --headless --no-sandbox --disable-gpu --dump-dom --virtual-time-budget=2000 '{u}' > {tmp_p} 2>/dev/null)"
+    cmd := f"(timeout -k 1 8 chromium --headless --no-sandbox --disable-gpu --dump-dom --virtual-time-budget=2000 '{u}' > {tmp_p} 2>/dev/null || timeout -k 1 8 google-chrome --headless --no-sandbox --disable-gpu --dump-dom --virtual-time-budget=2000 '{u}' > {tmp_p} 2>/dev/null)"
     n := string_length(cmd)
     cbuf := mem_alloc(n + 1)
     i := 0
@@ -49,6 +62,7 @@ fn _br_chromium_dump_dom(u: string) -> string:
     mem_free(cbuf)
     if fs_is_file(tmp_p) == 1:
         out := read_text(tmp_p)
+        _mcp_unlink(tmp_p)
         if string_length(out) > 20: return out
     return ""
 
@@ -123,7 +137,7 @@ fn br_new_session() -> BrSession:
         vector[BrCookie](), vector[BrKv](), vector[BrKv](), vector[BrNetLog](), vector[BrCacheItem](),
         0, 1, 0, 0,
         vector[string](), vector[string](),
-        "", "", "", 2097152, "fast"
+        "", "", "", 2097152, "fast", "fast", ""
     )
 
 fn _br_sync_tab(&sess: BrSession):
@@ -141,6 +155,17 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
         sess.current = pg
         _br_sync_tab(&sess)
         return pg
+    if sess.engine_mode == "chromium":
+        ch_html := _br_chromium_dump_dom(url)
+        pg_ch := br_parse_html(url, 200 if ch_html != "" else 502, ch_html)
+        sess.last_engine = "chromium"
+        sess.fallback_reason = "explicit"
+        br_index_page(&pg_ch)
+        sess.current = pg_ch
+        _br_sync_tab(&sess)
+        if sess.profile_dir != "": _ := br_session_save(&sess, sess.profile_dir)
+        return pg_ch
+
     st := [200]
     fu := [url]
     html := ""
@@ -151,7 +176,7 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
         _ := write_text(nav_mp, "")
         npid := fork()
         if npid == 0:
-            _ := alarm(6)
+            _ := alarm(4)
             h_ch := br_fetch_raw(&sess, url, "GET", "", &st, &fu)
             _ := write_text(nav_hp, h_ch)
             _ := write_text(nav_mp, str(st[(0)]) + "\t" + fu[(0)])
@@ -172,29 +197,30 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
                     st[(0)] = 504
             else:
                 st[(0)] = 504
+            _mcp_unlink(nav_hp)
+            _mcp_unlink(nav_mp)
         else:
             html = br_fetch_raw(&sess, url, "GET", "", &st, &fu)
     else:
         html = br_fetch_raw(&sess, url, "GET", "", &st, &fu)
     pg := br_parse_html(fu[(0)], st[(0)], html)
-    if sess.engine_mode == "chromium":
-        ch_html := _br_chromium_dump_dom(fu[(0)])
-        if ch_html != "":
-            pg = br_parse_html(fu[(0)], st[(0)], ch_html)
-            br_index_page(&pg)
-            sess.current = pg
-            _br_sync_tab(&sess)
-            return pg
-    if sys_arg_has("--no-js") == 0 and sys_str_find_from(sys_str_lower(html), "<script", 0) >= 0:
+    sess.last_engine = "fast"
+    sess.fallback_reason = ""
+    has_js := 1 if (sys_str_find_from(html, "<script", 0) >= 0 or sys_str_find_from(html, "<SCRIPT", 0) >= 0) else 0
+    if st[(0)] < 500 and html != "" and sys_arg_has("--no-js") == 0 and has_js != 0:
         vm := web_run_page_scripts(&sess, pg.url, html)
         mut_html := dom_serialize_html(&vm.dom, 0)
         if mut_html != "":
             pg = br_parse_html(pg.url, pg.status, mut_html)
             dt := js_obj_get(&vm, js_env_get(&vm, vm.global_env, "document"), "title")
             if dt.kind == "str" and dt.str_val != "": pg.title = dt.str_val
-    if sess.engine_mode == "auto" and (st[(0)] == 502 or st[(0)] == 504 or (string_length(pg.markdown) < 40 and sys_str_find_from(sys_str_lower(html), "<script", 0) >= 0)):
+    if sess.engine_mode == "auto" and (st[(0)] == 502 or st[(0)] == 504 or (string_length(pg.markdown) < 40 and has_js != 0)):
+        fb_why := "tls_error" if st[(0)] == 502 else ("timeout" if st[(0)] == 504 else "empty_spa")
         ch_auto := _br_chromium_dump_dom(fu[(0)])
-        if ch_auto != "": pg = br_parse_html(fu[(0)], 200, ch_auto)
+        if ch_auto != "":
+            pg = br_parse_html(fu[(0)], 200, ch_auto)
+            sess.last_engine = "auto->chromium"
+            sess.fallback_reason = fb_why
     br_index_page(&pg)
     sess.current = pg
     _br_sync_tab(&sess)
@@ -444,6 +470,11 @@ fn _mcp_add_tool(&out_v: vector[string], &cnt: vector[int], allow_csv: string, n
     out_v[(0)] = out_v[(0)] + item
     cnt[(0)] = cnt[(0)] + 1
 
+fn _mcp_budget_text(txt: string, mc_in: int, off_in: int) -> string:
+    mc := mc_in if mc_in > 0 else 6000
+    off := off_in if off_in >= 0 else 0
+    return br_chunk_text(txt, off, mc)
+
 fn br_audit_page(&sess: BrSession) -> string:
     pg := sess.current
     vm := web_run_page_scripts(&sess, pg.url, pg.raw_html)
@@ -480,8 +511,12 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         return _mcp_ok(id_raw, "{\"resourceTemplates\":[{\"uriTemplate\":\"browser://tab/{id}\",\"name\":\"Browser Tab State\",\"mimeType\":\"application/json\"}]}")
     if meth == "resources/list":
         res := "{\"resources\":["
+        res = res + "{\"uri\":\"browser://current/page\",\"name\":\"Current Page Summary & Markdown\",\"mimeType\":\"text/markdown\"},"
         res = res + "{\"uri\":\"browser://current/markdown\",\"name\":\"Current Page Markdown\",\"mimeType\":\"text/markdown\"},"
         res = res + "{\"uri\":\"browser://current/snapshot\",\"name\":\"Current Page Accessibility Tree\",\"mimeType\":\"application/json\"},"
+        res = res + "{\"uri\":\"browser://current/elements\",\"name\":\"Current Page Elements\",\"mimeType\":\"application/json\"},"
+        res = res + "{\"uri\":\"browser://current/links\",\"name\":\"Current Page Links\",\"mimeType\":\"application/json\"},"
+        res = res + "{\"uri\":\"browser://current/network\",\"name\":\"Current Network Logs\",\"mimeType\":\"application/json\"},"
         res = res + "{\"uri\":\"browser://current/tables\",\"name\":\"Current Page Tables\",\"mimeType\":\"application/json\"},"
         res = res + "{\"uri\":\"browser://current/code\",\"name\":\"Current Page Code Blocks\",\"mimeType\":\"application/json\"},"
         res = res + "{\"uri\":\"browser://tabs\",\"name\":\"Open Browser Tabs\",\"mimeType\":\"application/json\"},"
@@ -492,8 +527,10 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         uri := _mcp_json_get_str(req_line, "uri")
         txt := ""
         mime := "text/plain"
-        if uri == "browser://current/markdown": txt = sess.current.markdown; mime = "text/markdown"
-        elif uri == "browser://current/snapshot": txt = br_snapshot_json(&sess.current, 0, 12000); mime = "application/json"
+        if uri == "browser://current/markdown" or uri == "browser://current/page": txt = sess.current.markdown; mime = "text/markdown"
+        elif uri == "browser://current/snapshot" or uri == "browser://current/elements": txt = br_snapshot_json(&sess.current, 0, 6000); mime = "application/json"
+        elif uri == "browser://current/links": txt = br_links_json(&sess.current); mime = "application/json"
+        elif uri == "browser://current/network": txt = br_trace_export(&sess); mime = "application/json"
         elif uri == "browser://current/tables": txt = br_extract_tables_json(sess.current.raw_html); mime = "application/json"
         elif uri == "browser://current/code": txt = br_extract_code_json(sess.current.raw_html); mime = "application/json"
         elif uri == "browser://index": txt = br_index_stats(); mime = "application/json"
@@ -586,8 +623,12 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         tools = tools + "{\"name\":\"browser_session_load\",\"description\":\"Load cookies and storage from profile directory\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}}}},"
         tools = tools + "{\"name\":\"browser_trace_export\",\"description\":\"Export structured session & network trace JSON (secrets redacted)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
         tools = tools + "{\"name\":\"browser_block_domain\",\"description\":\"Block requests matching a domain (ads/trackers/mocking)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"domain\":{\"type\":\"string\"}},\"required\":[\"domain\"]}},"
-        tools = tools + "{\"name\":\"browser_health\",\"description\":\"Return MCP server & engine health status\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
-        tools = tools + "{\"name\":\"browser_cancel\",\"description\":\"Acknowledge cancellation of an in-flight action\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action_id\":{\"type\":\"string\"}}}}"
+        tools = tools + "{\"name\":\"browser_health\",\"description\":\"Return MCP server & engine health status\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"}}}},"
+        tools = tools + "{\"name\":\"browser_cancel\",\"description\":\"Cancel an in-flight action by action_id\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action_id\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"browser_read\",\"description\":\"Readability main-content extraction with outline/summary/main/full detail & token estimate\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"detail\":{\"type\":\"string\"},\"max_chars\":{\"type\":\"integer\"},\"timeout_ms\":{\"type\":\"integer\"}}}},"
+        tools = tools + "{\"name\":\"browser_form_scan\",\"description\":\"Scan forms and input fields on the current page\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_policy\",\"description\":\"Configure domain allow/block, localhost access, and read-only dry-run mode\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"allow_localhost\":{\"type\":\"boolean\"},\"read_only\":{\"type\":\"boolean\"},\"allow_domains\":{\"type\":\"string\"},\"block_domains\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"browser_doctor\",\"description\":\"Run engine self-test and report Chromium/Chrome availability\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"}}}}"
         tools = tools + "]}"
         return _mcp_ok(id_raw, tools)
 
@@ -606,8 +647,10 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             if off < 0: off = 0
             pg := br_navigate(&sess, u)
             body_m := br_filter_bm25(pg.markdown, fq) if fq != "" else pg.markdown
-            if mc > 0 or off > 0: body_m = br_chunk_text(body_m, off, mc)
-            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{body_m}")
+            body_m = _mcp_budget_text(body_m, mc if mc > 0 else 6000, off)
+            fb_line := f"Fallback: {sess.fallback_reason}\n" if sess.fallback_reason != "" else ""
+            bot_line := "ErrorCode: BOT_CHALLENGE (anti-bot/CAPTCHA page detected)\n" if list_size(pg.security_warnings) > 0 and sys_str_find_from(pg.security_warnings[(0)], "BOT_CHALLENGE", 0) >= 0 else ""
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nEngine: {sess.last_engine}\n{fb_line}{bot_line}Title: {pg.title}\n\n{body_m}")
         if tname == "browser_snapshot":
             mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
             off := _mcp_json_get_int_from(req_line, "offset", arg_pos)
@@ -626,29 +669,37 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             return _mcp_tool_text(id_raw, br_act(&sess, _mcp_json_get_str(req_line, "instruction")))
         if tname == "browser_click":
             eid := _mcp_json_get_int_from(req_line, "id", arg_pos)
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
             pg := br_click(&sess, eid)
-            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{pg.markdown}")
+            md_c := _mcp_budget_text(pg.markdown, mc, 0)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nEngine: {sess.last_engine}\nTitle: {pg.title}\n\n{md_c}")
         if tname == "browser_type":
             eid := _mcp_json_get_int_from(req_line, "id", arg_pos)
             ok := br_type_elem(&sess, eid, _mcp_json_get_str(req_line, "text"))
             return _mcp_tool_text(id_raw, "typed ok" if ok != 0 else "element not found")
         if tname == "browser_fill_form":
             fid := _mcp_json_get_int_from(req_line, "form_id", arg_pos)
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
             if fid < 0: fid = 0
             pg := br_fill_form(&sess, fid, _mcp_json_get_str(req_line, "fields"))
-            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{pg.markdown}")
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n" + _mcp_budget_text(pg.markdown, mc, 0))
         if tname == "browser_submit":
             fid := _mcp_json_get_int_from(req_line, "form_id", arg_pos)
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
             pg := br_submit_form(&sess, fid)
-            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{pg.markdown}")
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n" + _mcp_budget_text(pg.markdown, mc, 0))
         if tname == "browser_extract":
-            return _mcp_tool_text(id_raw, br_extract_selector(&sess.current, _mcp_json_get_str(req_line, "selector")))
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
+            return _mcp_tool_text(id_raw, _mcp_budget_text(br_extract_selector(&sess.current, _mcp_json_get_str(req_line, "selector")), mc, 0))
         if tname == "browser_extract_tables":
-            return _mcp_tool_text(id_raw, br_extract_tables_json(sess.current.raw_html))
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
+            return _mcp_tool_text(id_raw, _mcp_budget_text(br_extract_tables_json(sess.current.raw_html), mc, 0))
         if tname == "browser_extract_code":
-            return _mcp_tool_text(id_raw, br_extract_code_json(sess.current.raw_html))
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
+            return _mcp_tool_text(id_raw, _mcp_budget_text(br_extract_code_json(sess.current.raw_html), mc, 0))
         if tname == "browser_extract_meta":
-            return _mcp_tool_text(id_raw, br_extract_meta_json(sess.current.raw_html))
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
+            return _mcp_tool_text(id_raw, _mcp_budget_text(br_extract_meta_json(sess.current.raw_html), mc, 0))
         if tname == "browser_extract_schema":
             return _mcp_tool_text(id_raw, br_extract_schema_json(&sess.current, _mcp_json_get_str(req_line, "spec")))
         if tname == "browser_eval":
@@ -884,9 +935,68 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             if bdom != "": list_push(sess.block_domains, bdom)
             return _mcp_tool_text(id_raw, f"Blocked domain {bdom}")
         if tname == "browser_health":
-            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"" + br_json_escape(sess.engine_mode) + "\",\"url\":\"" + br_json_escape(sess.current.url) + "\",\"tabs\":" + str(list_size(sess.tabs)) + "}")
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"" + br_json_escape(sess.engine_mode) + "\",\"last_engine\":\"" + br_json_escape(sess.last_engine) + "\",\"fallback_reason\":\"" + br_json_escape(sess.fallback_reason) + "\",\"url\":\"" + br_json_escape(sess.current.url) + "\",\"tabs\":" + str(list_size(sess.tabs)) + "}")
         if tname == "browser_cancel":
+            act_p := "/tmp/cb_mcp_active.pid"
+            if fs_is_file(act_p) == 1:
+                apid := to_int(read_text(act_p))
+                if apid > 0: _ := kill(apid, 9)
+                _mcp_unlink(act_p)
             return _mcp_tool_text(id_raw, "{\"ok\":true,\"cancelled\":true}")
+        if tname == "browser_read":
+            ru := _mcp_json_get_str(req_line, "url")
+            det := _mcp_json_get_str(req_line, "detail")
+            rmc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
+            if rmc <= 0: rmc = 4000
+            if ru != "": _ := br_navigate(&sess, ru)
+            rmd := sess.current.markdown
+            if det == "outline":
+                olines := sys_str_split_lines(rmd)
+                oout := ""
+                oi := 0
+                while oi < list_size(olines):
+                    oln := sys_str_trim(olines[(oi)])
+                    if sys_str_starts(oln, "#") != 0: oout = oout + oln + "\n"
+                    oi = oi + 1
+                if oout != "": rmd = oout
+            elif det == "summary":
+                rmc = 1200 if rmc > 1200 else rmc
+            rbody := _mcp_budget_text(rmd, rmc, 0)
+            tok_est := (string_length(rbody) + 3) / 4
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"url\":\"" + br_json_escape(sess.current.url) + "\",\"title\":\"" + br_json_escape(sess.current.title) + "\",\"engine\":\"" + br_json_escape(sess.last_engine) + "\",\"tokens_est\":" + str(tok_est) + ",\"content\":\"" + br_json_escape(rbody) + "\"}")
+        if tname == "browser_form_scan":
+            fout := "{\"forms\":["
+            fi := 0
+            while fi < list_size(sess.current.forms):
+                fm := sess.current.forms[(fi)]
+                if fi > 0: fout = fout + ","
+                fout = fout + "{\"id\":" + str(fm.id) + ",\"action\":\"" + br_json_escape(fm.action) + "\",\"method\":\"" + br_json_escape(fm.method) + "\",\"fields\":["
+                fc := 0
+                ei := 0
+                while ei < list_size(sess.current.elems):
+                    el := sess.current.elems[(ei)]
+                    if el.form_id == fm.id and (el.kind == "input" or el.kind == "select" or el.kind == "checkbox"):
+                        if fc > 0: fout = fout + ","
+                        fout = fout + "{\"id\":" + str(el.id) + ",\"name\":\"" + br_json_escape(el.name) + "\",\"kind\":\"" + el.kind + "\",\"label\":\"" + br_json_escape(el.text) + "\",\"value\":\"" + br_json_escape(el.val) + "\"}"
+                        fc = fc + 1
+                    ei = ei + 1
+                fout = fout + "]}"
+                fi = fi + 1
+            fout = fout + "]}"
+            return _mcp_tool_text(id_raw, fout)
+        if tname == "browser_policy":
+            ad := _mcp_json_get_str(req_line, "allow_domains")
+            bd := _mcp_json_get_str(req_line, "block_domains")
+            if ad != "": sess.allow_domains = sys_str_split(ad, ",")
+            if bd != "": sess.block_domains = sys_str_split(bd, ",")
+            if sys_str_find_from(req_line, "\"allow_localhost\":true", 0) >= 0: sess.allow_localhost = 1
+            if sys_str_find_from(req_line, "\"allow_localhost\":false", 0) >= 0: sess.allow_localhost = 0
+            if sys_str_find_from(req_line, "\"read_only\":true", 0) >= 0: sess.read_only = 1
+            if sys_str_find_from(req_line, "\"read_only\":false", 0) >= 0: sess.read_only = 0
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"allow_localhost\":" + str(sess.allow_localhost) + ",\"read_only\":" + str(sess.read_only) + ",\"allow_domains\":" + str(list_size(sess.allow_domains)) + ",\"block_domains\":" + str(list_size(sess.block_domains)) + "}")
+        if tname == "browser_doctor":
+            has_chrome := 1 if (fs_is_file("/usr/bin/google-chrome") == 1 or fs_is_file("/usr/bin/chromium") == 1 or fs_is_file("/usr/bin/chromium-browser") == 1) else 0
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"version\":\"1.0.0\",\"engine_mode\":\"" + br_json_escape(sess.engine_mode) + "\",\"chromium_available\":" + ("true" if has_chrome != 0 else "false") + ",\"tabs\":" + str(list_size(sess.tabs)) + "}")
         return _mcp_err(id_raw, -32601, "Unknown tool: " + tname)
     return _mcp_err(id_raw, -32601, "Method not found: " + meth)
 
@@ -1013,6 +1123,7 @@ fn mcp_serve_stdio(&sess: BrSession):
                         else:
                             wid := _mcp_json_get_id(line)
                             _mcp_write_line(_mcp_tool_text(wid, "{\"ok\":false,\"error\":{\"code\":\"WORKER_TIMEOUT_OR_CRASH\",\"message\":\"Tool call timed out or worker exited; MCP server and session preserved\",\"retryable\":true}}"))
+                        _mcp_unlink(rp)
                     else:
                         fresp := mcp_handle_rpc(&sess, line)
                         if fresp != "": _mcp_write_line(fresp)

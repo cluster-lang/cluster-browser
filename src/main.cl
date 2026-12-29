@@ -169,6 +169,8 @@ fn main() -> int:
     eng_arg := sys_arg_get("--engine", "")
     if eng_arg == "fast" or eng_arg == "chromium" or eng_arg == "auto":
         sess.engine_mode = eng_arg
+    else:
+        sess.engine_mode = "auto"
 
     if argc < 1:
         return _br_run_tui(&sess, "")
@@ -325,7 +327,11 @@ fn main() -> int:
         rj = rj + "}"
         put rj
         return 0
-    if (cmd == "open" or cmd == "search") and argc >= 2:
+    if cmd == "open":
+        pg := _br_load_page(&sess)
+        _br_print_page(&pg)
+        return 0
+    if cmd == "search" and argc >= 2:
         pg := br_navigate(&sess, sys_arg(1))
         _br_print_page(&pg)
         return 0

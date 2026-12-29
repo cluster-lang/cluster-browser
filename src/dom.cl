@@ -89,9 +89,20 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
     md := ""
     cit_md := ""
     cit_refs := vector[string]()
-    n_full := string_length(html)
-    n := n_full if n_full <= 65536 else 65536
     pos := 0
+    n_full := string_length(html)
+    t_open := sys_str_find_from(html, "<title", 0)
+    if t_open >= 0 and t_open < 262144:
+        t_gt := sys_str_find_from(html, ">", t_open)
+        t_close := sys_str_find_from(html, "</title", t_gt) if t_gt >= 0 else -1
+        if t_gt >= 0 and t_close > t_gt:
+            title = _br_collapse_ws(_br_decode_entities(substring(html, t_gt + 1, t_close - t_gt - 1)))
+    body_idx := sys_str_find_from(html, "<body", 0)
+    if body_idx < 0: body_idx = sys_str_find_from(html, "<BODY", 0)
+    if body_idx > 0 and n_full > 65536:
+        pos = body_idx
+    n := pos + 131072
+    if n > n_full: n = n_full
     in_skip := 0
     skip_tag := ""
     hidden_depth := 0
@@ -105,6 +116,7 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
     next_eid := 1
 
     while pos < n:
+        if string_length(md) > 24000 and list_size(elems) >= 400: break
         lt := sys_str_find_from(html, "<", pos)
         if lt < 0:
             txt := _br_collapse_ws(_br_decode_entities(substring(html, pos, n - pos)))
@@ -159,6 +171,13 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
                     hidden_depth = hidden_depth + 1
                 continue
             if tname == "script" or tname == "style" or tname == "noscript" or tname == "svg":
+                close_tag := "</" + tname
+                cpos := sys_str_find_from(html, close_tag, pos)
+                if cpos >= 0:
+                    cgt := sys_str_find_from(html, ">", cpos)
+                    if cgt >= 0:
+                        pos = cgt + 1
+                        continue
                 in_skip = 1
                 skip_tag = tname
             elif tname == "title":
@@ -228,6 +247,9 @@ fn br_parse_html(url: string, status: int, html: string) -> BrPage:
             cit_md = cit_md + "[" + str(ri + 1) + "]: " + cit_refs[(ri)] + "\n"
             ri = ri + 1
     if title == "": title = url
+    low_t := sys_str_lower(title)
+    if sys_str_find_from(low_t, "prove your humanity", 0) >= 0 or sys_str_find_from(low_t, "just a moment", 0) >= 0 or sys_str_find_from(low_t, "checking your browser", 0) >= 0 or sys_str_find_from(low_t, "attention required", 0) >= 0:
+        list_push(warnings, "BOT_CHALLENGE: anti-bot or CAPTCHA challenge detected")
     return BrPage(url, status, sys_str_trim(title), sys_str_trim(md), sys_str_trim(cit_md), html, elems, forms, warnings)
 
 fn br_chunk_text(txt: string, offset: int, max_chars: int) -> string:
@@ -413,7 +435,8 @@ fn br_extract_code_json(html: string) -> string:
     return out
 
 fn br_extract_meta_json(html: string) -> string:
-    low := sys_str_lower(html)
+    h_head := html if string_length(html) <= 32768 else substring(html, 0, 32768)
+    low := sys_str_lower(h_head)
     out := "{\"meta\":["
     cnt := 0
     pos := 0
