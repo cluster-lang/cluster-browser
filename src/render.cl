@@ -284,6 +284,11 @@ fn br_render_layout_png(&t: DomTree, &styles: vector[CssStyle], &boxes: vector[L
     _br_fill_rect(buf, w, h, 0, 0, w, 46, 30, 41, 59)
     _br_fill_rect(buf, w, h, 16, 10, w - 32, 26, 255, 255, 255)
     _br_draw_text(buf, w, h, 24, 16, url, 15, 23, 42, 2)
+    body_nid := dom_query_one(&t, 0, "body")
+    if body_nid >= 0 and body_nid < list_size(styles):
+        b_st := styles[(body_nid)]
+        if b_st.bg_set != 0:
+            _br_fill_rect(buf, w, h, 0, 46, w, h - 46, b_st.bg_r, b_st.bg_g, b_st.bg_b)
     // Sort box indices by z-index (stable insertion sort)
     order := vector[int]()
     oi := 0
