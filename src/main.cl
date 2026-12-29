@@ -89,9 +89,13 @@ fn _br_load_page_fast(&sess: BrSession, raw_only: int) -> BrPage:
         html := br_fetch_raw(&sess, target_u, "GET", "", &st, &fu)
         has_js := 1 if (sys_str_find_from(html, "<script", 0) >= 0 or sys_str_find_from(html, "<SCRIPT", 0) >= 0) else 0
         if st[(0)] < 500 and html != "" and no_js == 0 and has_js != 0 and string_length(html) <= 65536:
-            vm_c := web_run_page_scripts(&sess, fu[(0)], html)
-            mh_c := dom_serialize_html(&vm_c.dom, 0)
-            if mh_c != "": html = mh_c
+            // Skip external-only <script src=...> fetch on tiny static HTML without inline code or SPA markers
+            has_inline := 1 if sys_str_find_from(html, "></script>", 0) < 0 else 0
+            has_spa := 1 if (sys_str_find_from(html, "id=\"root\"", 0) >= 0 or sys_str_find_from(html, "id=\"app\"", 0) >= 0 or sys_str_find_from(html, "__next", 0) >= 0 or sys_str_find_from(html, "id='app'", 0) >= 0 or sys_str_find_from(html, "id='root'", 0) >= 0) else 0
+            if has_inline != 0 or has_spa != 0 or wait_sel != "" or raw_only == 0:
+                vm_c := web_run_page_scripts(&sess, fu[(0)], html)
+                mh_c := dom_serialize_html(&vm_c.dom, 0)
+                if mh_c != "": html = mh_c
         if raw_only != 0:
             return BrPage(fu[(0)], st[(0)], "", "", "", html, vector[BrElem](), vector[BrForm](), vector[string]())
         pg = br_parse_html(fu[(0)], st[(0)], html)
