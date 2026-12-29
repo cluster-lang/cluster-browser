@@ -7,7 +7,11 @@ import dom_arena
 import js_lexer
 import js_ast
 import js_vm
+import js_hot
+import js_module
 import web_api
+import policy
+import gc
 import css_engine
 import layout_engine
 import font_engine

@@ -1959,6 +1959,11 @@ fn mcp_serve_stdio(&sess: BrSession):
                 meth := _mcp_json_get_str(line, "method")
                 p_chk := _mcp_json_find_obj_depth(line, "params", 0, 1)
                 if p_chk < 0: p_chk = 0
+                if meth == "tools/call":
+                    tc_name := _mcp_json_get_str_depth(line, "name", p_chk, 1)
+                    if tc_name == "browser_engine_report" or tc_name == "browser_state" or tc_name == "browser_health" or tc_name == "browser_doctor" or tc_name == "browser_snapshot" or tc_name == "browser_links" or tc_name == "browser_console" or tc_name == "browser_network":
+                        _mcp_write_line(mcp_handle_rpc(&sess, line))
+                        continue
                 if meth == "tools/call" and _mcp_json_get_str_depth(line, "name", p_chk, 1) != "browser_cancel":
                     rp := "/tmp/cb_mcp_resp_" + mypid + ".json"
                     _ := write_text(rp, "")
