@@ -62,6 +62,17 @@ fn web_init_vm(&vm: JsVm, url: string, raw_html: string):
 
     js_env_def(&vm, vm.global_env, "getComputedStyle", js_native("dom.getComputedStyle", 0))
     js_env_def(&vm, vm.global_env, "MutationObserver", js_native("dom.MutationObserver", 0))
+    js_env_def(&vm, vm.global_env, "IntersectionObserver", js_native("dom.MutationObserver", 0))
+    js_env_def(&vm, vm.global_env, "ResizeObserver", js_native("dom.MutationObserver", 0))
+    js_env_def(&vm, vm.global_env, "PerformanceObserver", js_native("dom.MutationObserver", 0))
+    js_env_def(&vm, vm.global_env, "AbortController", js_native("web.AbortController", 0))
+    js_env_def(&vm, vm.global_env, "FormData", js_native("web.FormData", 0))
+    js_env_def(&vm, vm.global_env, "CustomEvent", js_native("web.CustomEvent", 0))
+    js_env_def(&vm, vm.global_env, "Image", js_native("web.Image", 0))
+    js_env_def(&vm, vm.global_env, "requestAnimationFrame", js_native("timer.setTimeout", 0))
+    js_env_def(&vm, vm.global_env, "requestIdleCallback", js_native("timer.setTimeout", 0))
+    js_env_def(&vm, vm.global_env, "structuredClone", js_native("web.structuredClone", 0))
+    js_obj_set(&vm, doc, "createDocumentFragment", js_native("dom.createDocumentFragment", 0))
     js_env_def(&vm, vm.global_env, "fetch", js_native("web.fetch", 0))
 
 fn web_pump_event_loop(&vm: JsVm, max_ticks: int):

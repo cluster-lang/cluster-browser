@@ -196,8 +196,20 @@ fn js_dom_wrap(&vm: JsVm, nid: int) -> JsVal:
     js_obj_set(&vm, o, "setAttribute", js_native("dom.setAttribute", nid))
     js_obj_set(&vm, o, "getAttribute", js_native("dom.getAttribute", nid))
     js_obj_set(&vm, o, "addEventListener", js_native("dom.addEventListener", nid))
+    js_obj_set(&vm, o, "dispatchEvent", js_native("dom.dispatchEvent", nid))
+    js_obj_set(&vm, o, "attachShadow", js_native("dom.attachShadow", nid))
+    js_obj_set(&vm, o, "remove", js_native("dom.removeSelf", nid))
+    js_obj_set(&vm, o, "focus", js_native("dom.noop", nid))
+    js_obj_set(&vm, o, "blur", js_native("dom.noop", nid))
     js_obj_set(&vm, o, "click", js_native("dom.click", nid))
     js_obj_set(&vm, o, "getBoundingClientRect", js_native("dom.getBoundingClientRect", nid))
+    if vm.dom.nodes[(nid)].tag == "iframe":
+        sdoc := dom_get_attr(&vm.dom, nid, "srcdoc")
+        if sdoc != "":
+            if_root := dom_create_element(&vm.dom, "div")
+            dom_parse_html_into(&vm.dom, if_root, sdoc)
+            dom_append_child(&vm.dom, nid, if_root)
+            js_obj_set(&vm, o, "contentDocument", js_dom_wrap(&vm, if_root))
     if vm.dom.nodes[(nid)].tag == "canvas":
         js_obj_set(&vm, o, "width", js_num(300.0))
         js_obj_set(&vm, o, "height", js_num(150.0))
@@ -1132,15 +1144,73 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
             js_obj_set(&vm, mo, "observe", js_native("dom.noop", 0))
             js_obj_set(&vm, mo, "disconnect", js_native("dom.noop", 0))
             return mo
+        if nm == "dom.createDocumentFragment":
+            fid := dom_create_element(&vm.dom, "div")
+            return js_dom_wrap(&vm, fid)
+        if nm == "dom.attachShadow":
+            sh_id := dom_create_element(&vm.dom, "shadow-root")
+            dom_append_child(&vm.dom, callee.ref_id, sh_id)
+            sh_w := js_dom_wrap(&vm, sh_id)
+            js_obj_set(&vm, this_v, "shadowRoot", sh_w)
+            return sh_w
+        if nm == "dom.dispatchEvent":
+            return js_bool(1)
+        if nm == "dom.removeSelf":
+            return js_undef()
+        if nm == "web.AbortController":
+            ac := js_new_obj(&vm, -1)
+            sig := js_new_obj(&vm, -1)
+            js_obj_set(&vm, sig, "aborted", js_bool(0))
+            js_obj_set(&vm, ac, "signal", sig)
+            js_obj_set(&vm, ac, "abort", js_native("web.abort", sig.ref_id))
+            return ac
+        if nm == "web.abort":
+            js_obj_set(&vm, JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id), "aborted", js_bool(1))
+            return js_undef()
+        if nm == "web.FormData":
+            fd_o := js_new_obj(&vm, -1)
+            fd_m := js_new_obj(&vm, -1)
+            js_obj_set(&vm, fd_o, "__map", fd_m)
+            js_obj_set(&vm, fd_o, "append", js_native("fd.append", fd_m.ref_id))
+            js_obj_set(&vm, fd_o, "get", js_native("fd.get", fd_m.ref_id))
+            return fd_o
+        if nm == "fd.append":
+            js_obj_set(&vm, JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id), js_to_str(&vm, a0), a1)
+            return js_undef()
+        if nm == "fd.get":
+            return js_obj_get(&vm, JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id), js_to_str(&vm, a0))
+        if nm == "web.CustomEvent":
+            ce_o := js_new_obj(&vm, -1)
+            js_obj_set(&vm, ce_o, "type", a0)
+            if a1.kind == "obj": js_obj_set(&vm, ce_o, "detail", js_obj_get(&vm, a1, "detail"))
+            return ce_o
+        if nm == "web.Image":
+            im_o := js_new_obj(&vm, -1)
+            js_obj_set(&vm, im_o, "complete", js_bool(1))
+            js_obj_set(&vm, im_o, "width", js_num(100.0))
+            js_obj_set(&vm, im_o, "height", js_num(100.0))
+            return im_o
+        if nm == "web.structuredClone":
+            return js_parse_json_val(&vm, js_to_json(&vm, a0))
         if nm == "canvas.getContext":
             kind_c := sys_str_lower(js_to_str(&vm, a0))
             ctx := js_new_obj(&vm, -1)
+            c_fb := js_new_arr(&vm)
+            fbi := 0
+            while fbi < 4096:
+                list_push(vm.arrs[(c_fb.ref_id)].items, js_num(0.0))
+                fbi = fbi + 1
+            js_obj_set(&vm, ctx, "__fb", c_fb)
+            js_obj_set(&vm, ctx, "__w", js_num(32.0))
+            js_obj_set(&vm, ctx, "__h", js_num(32.0))
             if kind_c == "2d":
                 js_obj_set(&vm, ctx, "fillStyle", js_str("#000000"))
                 js_obj_set(&vm, ctx, "strokeStyle", js_str("#000000"))
-                js_obj_set(&vm, ctx, "fillRect", js_native("dom.noop", 0))
-                js_obj_set(&vm, ctx, "strokeRect", js_native("dom.noop", 0))
-                js_obj_set(&vm, ctx, "clearRect", js_native("dom.noop", 0))
+                js_obj_set(&vm, ctx, "fillRect", js_native("c2d.fillRect", ctx.ref_id))
+                js_obj_set(&vm, ctx, "strokeRect", js_native("c2d.fillRect", ctx.ref_id))
+                js_obj_set(&vm, ctx, "clearRect", js_native("c2d.clearRect", ctx.ref_id))
+                js_obj_set(&vm, ctx, "getImageData", js_native("c2d.getImageData", ctx.ref_id))
+                js_obj_set(&vm, ctx, "putImageData", js_native("dom.noop", 0))
                 js_obj_set(&vm, ctx, "beginPath", js_native("dom.noop", 0))
                 js_obj_set(&vm, ctx, "moveTo", js_native("dom.noop", 0))
                 js_obj_set(&vm, ctx, "lineTo", js_native("dom.noop", 0))
@@ -1154,6 +1224,10 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
                 js_obj_set(&vm, ctx, "RENDERER", js_num(7937.0))
                 js_obj_set(&vm, ctx, "VERTEX_SHADER", js_num(35633.0))
                 js_obj_set(&vm, ctx, "FRAGMENT_SHADER", js_num(35632.0))
+                js_obj_set(&vm, ctx, "__cr", js_num(0.0))
+                js_obj_set(&vm, ctx, "__cg", js_num(0.0))
+                js_obj_set(&vm, ctx, "__cb", js_num(0.0))
+                js_obj_set(&vm, ctx, "__ca", js_num(255.0))
                 js_obj_set(&vm, ctx, "createShader", js_native("gl.id", 0))
                 js_obj_set(&vm, ctx, "shaderSource", js_native("dom.noop", 0))
                 js_obj_set(&vm, ctx, "compileShader", js_native("dom.noop", 0))
@@ -1164,13 +1238,78 @@ fn js_call(&vm: JsVm, callee: JsVal, this_v: JsVal, args: vector[JsVal]) -> JsVa
                 js_obj_set(&vm, ctx, "createBuffer", js_native("gl.id", 0))
                 js_obj_set(&vm, ctx, "bindBuffer", js_native("dom.noop", 0))
                 js_obj_set(&vm, ctx, "bufferData", js_native("dom.noop", 0))
-                js_obj_set(&vm, ctx, "clearColor", js_native("dom.noop", 0))
-                js_obj_set(&vm, ctx, "clear", js_native("dom.noop", 0))
+                js_obj_set(&vm, ctx, "clearColor", js_native("gl.clearColor", ctx.ref_id))
+                js_obj_set(&vm, ctx, "clear", js_native("gl.clear", ctx.ref_id))
                 js_obj_set(&vm, ctx, "drawArrays", js_native("dom.noop", 0))
+                js_obj_set(&vm, ctx, "readPixels", js_native("gl.readPixels", ctx.ref_id))
                 js_obj_set(&vm, ctx, "getParameter", js_native("gl.getParameter", 0))
                 js_obj_set(&vm, ctx, "getExtension", js_native("gl.getExtension", 0))
                 return ctx
             return js_null()
+        if nm == "c2d.fillRect":
+            fb_v := js_obj_get(&vm, this_v, "__fb")
+            fs_s := sys_str_lower(js_to_str(&vm, js_obj_get(&vm, this_v, "fillStyle")))
+            c2_r := 0.0; c2_g := 0.0; c2_b := 0.0
+            if fs_s == "red" or fs_s == "#ff0000": c2_r = 255.0
+            elif fs_s == "green" or fs_s == "#00ff00": c2_g = 255.0
+            elif fs_s == "blue" or fs_s == "#0000ff": c2_b = 255.0
+            elif fs_s == "white" or fs_s == "#ffffff": c2_r = 255.0; c2_g = 255.0; c2_b = 255.0
+            ri := 0
+            while ri < 1024:
+                vm.arrs[(fb_v.ref_id)].items[(ri * 4)] = js_num(c2_r)
+                vm.arrs[(fb_v.ref_id)].items[(ri * 4 + 1)] = js_num(c2_g)
+                vm.arrs[(fb_v.ref_id)].items[(ri * 4 + 2)] = js_num(c2_b)
+                vm.arrs[(fb_v.ref_id)].items[(ri * 4 + 3)] = js_num(255.0)
+                ri = ri + 1
+            return js_undef()
+        if nm == "c2d.clearRect":
+            fb_v := js_obj_get(&vm, this_v, "__fb")
+            ci := 0
+            while ci < 4096:
+                vm.arrs[(fb_v.ref_id)].items[(ci)] = js_num(0.0)
+                ci = ci + 1
+            return js_undef()
+        if nm == "c2d.getImageData":
+            fb_v := js_obj_get(&vm, this_v, "__fb")
+            ido := js_new_obj(&vm, -1)
+            js_obj_set(&vm, ido, "width", js_num(32.0))
+            js_obj_set(&vm, ido, "height", js_num(32.0))
+            js_obj_set(&vm, ido, "data", fb_v)
+            return ido
+        if nm == "gl.clearColor":
+            co := JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id)
+            js_obj_set(&vm, co, "__cr", js_num(js_to_num(a0) * 255.0))
+            js_obj_set(&vm, co, "__cg", js_num(js_to_num(a1) * 255.0))
+            a2 := args[(2)] if list_size(args) >= 3 else js_num(0.0)
+            a3 := args[(3)] if list_size(args) >= 4 else js_num(1.0)
+            js_obj_set(&vm, co, "__cb", js_num(js_to_num(a2) * 255.0))
+            js_obj_set(&vm, co, "__ca", js_num(js_to_num(a3) * 255.0))
+            return js_undef()
+        if nm == "gl.clear":
+            co := JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id)
+            fb_v := js_obj_get(&vm, co, "__fb")
+            gr := js_obj_get(&vm, co, "__cr")
+            gg := js_obj_get(&vm, co, "__cg")
+            gb := js_obj_get(&vm, co, "__cb")
+            ga := js_obj_get(&vm, co, "__ca")
+            gi := 0
+            while gi < 1024:
+                vm.arrs[(fb_v.ref_id)].items[(gi * 4)] = gr
+                vm.arrs[(fb_v.ref_id)].items[(gi * 4 + 1)] = gg
+                vm.arrs[(fb_v.ref_id)].items[(gi * 4 + 2)] = gb
+                vm.arrs[(fb_v.ref_id)].items[(gi * 4 + 3)] = ga
+                gi = gi + 1
+            return js_undef()
+        if nm == "gl.readPixels":
+            co := JsVal(kind: "obj", num_val: 0.0, str_val: "", ref_id: callee.ref_id)
+            fb_v := js_obj_get(&vm, co, "__fb")
+            if list_size(args) >= 7 and args[(6)].kind == "arr":
+                out_a := args[(6)].ref_id
+                pi := 0
+                while pi < list_size(vm.arrs[(out_a)].items) and pi < 4096:
+                    vm.arrs[(out_a)].items[(pi)] = vm.arrs[(fb_v.ref_id)].items[(pi)]
+                    pi = pi + 1
+            return js_undef()
         if nm == "canvas.toDataURL":
             return js_str("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVQI12NgAAIAAAUAAeImBZsAAAAASUVORK5CYII=")
         if nm == "gl.id": return js_num(1.0)

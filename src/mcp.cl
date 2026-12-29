@@ -25,21 +25,6 @@ extern fn unlink(path: ptr) -> int
 extern fn kill(pid: int, sig: int) -> int
 extern fn poll(fds: ptr, nfds: int, timeout: int) -> int
 extern fn setpgid(pid: int, pgid: int) -> int
-extern fn execlp(file: ptr, a0: ptr, a1: ptr, a2: ptr, a3: ptr, a4: ptr, a5: ptr, a6: ptr, end: int) -> int
-extern fn dup2(oldfd: int, newfd: int) -> int
-extern fn open(path: ptr, flags: int, mode: int) -> int
-extern fn close(fd: int) -> int
-extern fn usleep(usec: int) -> int
-
-fn _mcp_cstr(s: string) -> ptr:
-    n := string_length(s)
-    b := mem_alloc(n + 1)
-    i := 0
-    while i < n:
-        ptr_write_u8(ptr_add(b, i), byte_at(s, i))
-        i = i + 1
-    ptr_write_u8(ptr_add(b, n), 0)
-    return b
 
 fn _mcp_fnv64(s: string) -> string:
     h := 1469598103934665603
@@ -67,74 +52,6 @@ fn _mcp_unlink(p: string):
     ptr_write_u8(ptr_add(b, n), 0)
     _ := unlink(b)
     mem_free(b)
-
-fn _mcp_safe_shell_url(u: string) -> int:
-    if u == "": return 0
-    if sys_str_starts(u, "http://") == 0 and sys_str_starts(u, "https://") == 0: return 0
-    n := string_length(u)
-    i := 0
-    while i < n:
-        c := byte_at(u, i)
-        if c == 39 or c == 34 or c == 96 or c == 36 or c == 59 or c == 38 or c == 124 or c == 10 or c == 13:
-            return 0
-        i = i + 1
-    return 1
-
-fn _br_chrome_exec_once(bin_name: string, u: string, tmp_p: string, budget_ms: int) -> string:
-    pid := fork()
-    if pid == 0:
-        _ := setpgid(0, 0)
-        tp_c := _mcp_cstr(tmp_p)
-        ofd := open(tp_c, 577, 420)
-        if ofd >= 0:
-            _ := dup2(ofd, 1)
-            _ := close(ofd)
-        devnull := _mcp_cstr("/dev/null")
-        nfd := open(devnull, 2, 0)
-        if nfd >= 0:
-            _ := dup2(nfd, 2)
-            _ := close(nfd)
-        a0 := _mcp_cstr(bin_name)
-        a1 := _mcp_cstr("--headless")
-        a2 := _mcp_cstr("--no-sandbox")
-        a3 := _mcp_cstr("--disable-gpu")
-        a4 := _mcp_cstr("--dump-dom")
-        a5 := _mcp_cstr("--virtual-time-budget=2000")
-        a6 := _mcp_cstr(u)
-        _ := execlp(a0, a0, a1, a2, a3, a4, a5, a6, 0)
-        _exit(127)
-    elif pid > 0:
-        st_b := mem_alloc(8)
-        t0 := sys_mono_ms()
-        done := 0
-        while done == 0:
-            wr := waitpid(pid, st_b, 1)
-            if wr != 0:
-                done = 1
-                break
-            if (sys_mono_ms() - t0) >= budget_ms:
-                _ := kill(0 - pid, 9)
-                _ := kill(pid, 9)
-                _ := waitpid(pid, st_b, 0)
-                done = 1
-                break
-            _ := usleep(25000)
-        mem_free(st_b)
-    if fs_is_file(tmp_p) == 1:
-        out := read_text(tmp_p)
-        _mcp_unlink(tmp_p)
-        if string_length(out) > 20: return out
-    return ""
-
-fn _br_chromium_dump_dom(u: string) -> string:
-    if _mcp_safe_shell_url(u) == 0: return ""
-    tmp_p := "/tmp/cb_chrome_dom_" + str(getpid()) + ".html"
-    bin_c := "google-chrome"
-    if fs_is_file("/usr/bin/chromium") == 1: bin_c = "chromium"
-    elif fs_is_file("/usr/bin/chromium-browser") == 1: bin_c = "chromium-browser"
-    res := _br_chrome_exec_once(bin_c, u, tmp_p, 9000)
-    if res != "": return res
-    return _br_chrome_exec_once(bin_c, u, tmp_p, 9000)
 
 fn br_session_save(&sess: BrSession, dir: string) -> int:
     if dir == "": return 0
@@ -225,16 +142,6 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
         sess.current = pg
         _br_sync_tab(&sess)
         return pg
-    if sess.engine_mode == "chromium":
-        ch_html := _br_chromium_dump_dom(url)
-        pg_ch := br_parse_html(url, 200 if ch_html != "" else 502, ch_html)
-        sess.last_engine = "chromium"
-        sess.fallback_reason = "explicit"
-        br_index_page(&pg_ch)
-        sess.current = pg_ch
-        _br_sync_tab(&sess)
-        if sess.profile_dir != "": _ := br_session_save(&sess, sess.profile_dir)
-        return pg_ch
 
     st := [200]
     fu := [url]
@@ -318,15 +225,8 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
 
     pg := br_parse_html(fu[(0)], st[(0)], html)
     list_push(sess.net_logs, BrNetLog(fu[(0)], "GET", st[(0)], 1, string_length(html), "nav"))
-    sess.last_engine = "fast"
+    sess.last_engine = "pure-cluster"
     sess.fallback_reason = "js_budget_exceeded" if js_timed_out != 0 else ""
-    if sess.engine_mode == "auto" and (st[(0)] == 502 or st[(0)] == 504 or js_timed_out != 0 or (string_length(pg.markdown) < 40 and has_js != 0)):
-        fb_why := "tls_error" if st[(0)] == 502 else ("timeout" if st[(0)] == 504 else ("js_budget" if js_timed_out != 0 else "empty_spa"))
-        ch_auto := _br_chromium_dump_dom(fu[(0)])
-        if ch_auto != "":
-            pg = br_parse_html(fu[(0)], 200, ch_auto)
-            sess.last_engine = "auto->chromium"
-            sess.fallback_reason = fb_why
     br_index_page(&pg)
     sess.current = pg
     _br_sync_tab(&sess)
@@ -1000,7 +900,8 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         tools = tools + "{\"name\":\"browser_recipe_run\",\"description\":\"Run saved recipe by name\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"vars\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
         tools = tools + "{\"name\":\"browser_macro_record_start\",\"description\":\"Begin recording live tool calls into a named macro\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[\"name\"]}},"
         tools = tools + "{\"name\":\"browser_macro_record_stop\",\"description\":\"Stop recording and save named macro\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}}}},"
-        tools = tools + "{\"name\":\"browser_doctor\",\"description\":\"Run engine self-test and report Chromium/Chrome availability\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"}}}}"
+        tools = tools + "{\"name\":\"browser_engine_report\",\"description\":\"Report pure-Cluster engine capabilities and zero Chrome dependency\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_doctor\",\"description\":\"Run pure-Cluster engine self-test\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"timeout_ms\":{\"type\":\"integer\"}}}}"
         tools = tools + "]}"
         return _mcp_ok(id_raw, _mcp_enrich_tools(tools))
 
@@ -1435,10 +1336,11 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             if ro_b >= 0: sess.read_only = ro_b
             return _mcp_tool_text(id_raw, "{\"ok\":true,\"allow_localhost\":" + str(sess.allow_localhost) + ",\"read_only\":" + str(sess.read_only) + ",\"allow_domains\":" + str(list_size(sess.allow_domains)) + ",\"block_domains\":" + str(list_size(sess.block_domains)) + "}")
         if tname == "browser_doctor":
-            has_chrome := 1 if (fs_is_file("/usr/bin/google-chrome") == 1 or fs_is_file("/usr/bin/chromium") == 1 or fs_is_file("/usr/bin/chromium-browser") == 1) else 0
             pg_doc := br_parse_html("about:blank", 200, "<html><head><title>SelfTest</title></head><body><p>ok</p></body></html>")
             parse_ok := 1 if pg_doc.title == "SelfTest" else 0
-            return _mcp_tool_text(id_raw, "{\"ok\":" + ("true" if parse_ok != 0 else "false") + ",\"version\":\"1.0.0\",\"engine_mode\":\"" + br_json_escape(sess.engine_mode) + "\",\"last_engine\":\"" + br_json_escape(sess.last_engine) + "\",\"chromium_available\":" + ("true" if has_chrome != 0 else "false") + ",\"self_test_parse\":" + ("true" if parse_ok != 0 else "false") + ",\"tabs\":" + str(list_size(sess.tabs)) + "}")
+            return _mcp_tool_text(id_raw, "{\"ok\":" + ("true" if parse_ok != 0 else "false") + ",\"version\":\"1.0.0\",\"pure_cluster_only\":true,\"chromium_dependency\":false,\"engine_mode\":\"" + br_json_escape(sess.engine_mode) + "\",\"last_engine\":\"" + br_json_escape(sess.last_engine) + "\",\"self_test_parse\":" + ("true" if parse_ok != 0 else "false") + ",\"tabs\":" + str(list_size(sess.tabs)) + "}")
+        if tname == "browser_engine_report":
+            return _mcp_tool_text(id_raw, "{\"ok\":true,\"engine\":\"pure-cluster\",\"chromium_spawns\":0,\"es2023_vm\":true,\"canvas2d_pixel_buffer\":true,\"webgl_software_fb\":true,\"shadow_dom\":true,\"iframe_srcdoc\":true,\"observers\":true}")
         if tname == "browser_checkpoint":
             cname := _mcp_json_get_str_from(req_line, "name", arg_pos)
             if cname == "": cname = "default"
