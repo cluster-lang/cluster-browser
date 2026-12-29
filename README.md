@@ -1,0 +1,57 @@
+# cluster-browser
+
+Zero-dependency lightweight browser, CLI, HTTP/CDP/WebDriver server, and built-in **MCP AI agent server** written in 100% Pure Cluster (`.cl`).
+
+## Features
+
+- **100% Pure Cluster**: Mutable arena DOM (`src/dom_arena.cl`), ES2023+ JS VM (`src/js_lexer.cl`, `src/js_ast.cl`, `src/js_vm.cl`), Web APIs (`src/web_api.cl`), CSS cascade & selectors (`src/css_engine.cl`), Box/Flex/Grid/Table/Inline-block layout (`src/layout_engine.cl`), SFNT TrueType `.ttf` font rasterizer (`src/font_engine.cl`), PNG/SVG/PDF rendering (`src/render.cl`), and HTTP/TLS 1.3 networking (`src/net_fetch.cl`).
+- **AI-Agent & Automation Interfaces**:
+  - **MCP Server** (`cluster-browser mcp` / HTTP MCP): `navigate`, `click`, `type`, `fill`, `select`, `check`, `hover`, `press`, `wait`, `scroll`, `evaluate`, `extract`, `screenshot`, `pdf`, `audit`, `console`, `download`, `upload`, `search`, `crawl`, and `blood-browser` tool aliases (`--tools` filter supported).
+  - **HTTP API**: `/v1/navigate`, `/v1/content`, `/v1/eval`, `/v1/screenshot`, `/v1/pdf`, `/v1/audit`, etc. (`?json=true` + `timings`).
+  - **WebSocket CDP & W3C WebDriver** compatibility.
+  - **Process Isolation**: `--isolate` worker `fork()` mode.
+
+## Build & Install
+
+Requires the [Cluster compiler (`cl`)](https://github.com/cluster-lang).
+
+```bash
+# Build, run the full test suite, build the .deb package, and install to ~/.local/bin/cluster-browser
+bash tests/run_all.sh
+```
+
+Or build the `.deb` / multi-OS artifacts:
+
+```bash
+bash packaging/build_all.sh
+```
+
+## One-Command MCP Install
+
+Register `cluster-browser mcp` with **OpenCode**, **Antigravity (AGY)**, and **Claude Code**:
+
+```bash
+./MCP-install.sh            # installs for OpenCode, AGY, and Claude Code
+./MCP-install.sh --opencode # OpenCode only (~/.config/opencode/opencode.json)
+./MCP-install.sh --agy      # Antigravity only (~/.gemini/antigravity/mcp_config.json)
+./MCP-install.sh --claude-code
+```
+
+Or compile and run the pure-Cluster installer (`MCP-install.cl`):
+
+```bash
+cl compile MCP-install.cl -o bin/mcp-install && ./bin/mcp-install --opencode
+```
+
+## Quick CLI Examples
+
+```bash
+cluster-browser html https://example.com
+cluster-browser markdown https://example.com
+cluster-browser links https://example.com
+cluster-browser eval https://example.com "document.title"
+cluster-browser screenshot https://example.com out.png
+cluster-browser audit https://example.com
+cluster-browser serve --port 8765
+cluster-browser mcp
+```

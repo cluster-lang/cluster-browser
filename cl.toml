@@ -1,0 +1,5 @@
+[package]
+name = "cluster-browser"
+version = "1.0.0"
+edition = "2026"
+description = "Zero-dependency lightweight cross-platform browser & built-in MCP AI agent server in pure Cluster"

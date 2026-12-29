@@ -1,0 +1,10 @@
+bin/
+dist/
+*.o
+*.ll
+*.deb
+*.tar.gz
+*.tmp
+*.png
+*.ppm
+*.pdf

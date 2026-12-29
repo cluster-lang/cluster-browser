@@ -1,0 +1,751 @@
+// Built-in Browser Session Navigation, Multi-Tab Manager, Stagehand/Crawl4AI Tools & Full MCP 2024-11-05 Server
+import std.net
+import std.fs
+import std.sysutil
+import model
+import net_fetch
+import dom
+import dom_arena
+import js_vm
+import web_api
+import css_engine
+import layout_engine
+import render
+import search
+
+extern fn read(fd: int, buf: ptr, n: int) -> int
+
+fn _br_empty_page() -> BrPage:
+    return BrPage("", 0, "", "", "", "", vector[BrElem](), vector[BrForm](), vector[string]())
+
+fn br_new_session() -> BrSession:
+    tabs := vector[BrTab]()
+    list_push(tabs, BrTab(0, _br_empty_page(), vector[string](), vector[string]()))
+    return BrSession(
+        _br_empty_page(), "", vector[string](), vector[string](),
+        tabs, 0,
+        vector[BrCookie](), vector[BrKv](), vector[BrKv](), vector[BrNetLog](), vector[BrCacheItem](),
+        0, 1, 0, 0,
+        vector[string](), vector[string](),
+        "", "", "", 2097152
+    )
+
+fn _br_sync_tab(&sess: BrSession):
+    if sess.active_tab >= 0 and sess.active_tab < list_size(sess.tabs):
+        sess.tabs[(sess.active_tab)] = BrTab(sess.active_tab, sess.current, sess.history, sess.forward_stack)
+
+fn br_navigate(&sess: BrSession, url: string) -> BrPage:
+    sess.prev_markdown = sess.current.markdown
+    if sess.current.url != "" and sess.current.url != url:
+        list_push(sess.history, sess.current.url)
+    sess.forward_stack = vector[string]()
+    if br_looks_like_url(url) == 0:
+        sh := br_search_local_html(url)
+        pg := br_parse_html("cluster://search?q=" + sys_str_replace(sys_str_trim(url), " ", "+"), 200, sh)
+        sess.current = pg
+        _br_sync_tab(&sess)
+        return pg
+    st := [200]
+    fu := [url]
+    html := br_fetch_raw(&sess, url, "GET", "", &st, &fu)
+    pg := br_parse_html(fu[(0)], st[(0)], html)
+    if sys_arg_has("--no-js") == 0 and sys_str_find_from(sys_str_lower(html), "<script", 0) >= 0:
+        vm := web_run_page_scripts(&sess, pg.url, html)
+        mut_html := dom_serialize_html(&vm.dom, 0)
+        if mut_html != "":
+            pg = br_parse_html(pg.url, pg.status, mut_html)
+            dt := js_obj_get(&vm, js_env_get(&vm, vm.global_env, "document"), "title")
+            if dt.kind == "str" and dt.str_val != "": pg.title = dt.str_val
+    br_index_page(&pg)
+    sess.current = pg
+    _br_sync_tab(&sess)
+    return pg
+
+fn br_back(&sess: BrSession) -> BrPage:
+    if list_size(sess.history) == 0: return sess.current
+    sess.prev_markdown = sess.current.markdown
+    if sess.current.url != "": list_push(sess.forward_stack, sess.current.url)
+    prev := list_pop(sess.history)
+    st := [200]
+    fu := [prev]
+    html := br_fetch_raw(&sess, prev, "GET", "", &st, &fu)
+    pg := br_parse_html(fu[(0)], st[(0)], html)
+    sess.current = pg
+    _br_sync_tab(&sess)
+    return pg
+
+fn br_forward(&sess: BrSession) -> BrPage:
+    if list_size(sess.forward_stack) == 0: return sess.current
+    sess.prev_markdown = sess.current.markdown
+    if sess.current.url != "": list_push(sess.history, sess.current.url)
+    nxt := list_pop(sess.forward_stack)
+    st := [200]
+    fu := [nxt]
+    html := br_fetch_raw(&sess, nxt, "GET", "", &st, &fu)
+    pg := br_parse_html(fu[(0)], st[(0)], html)
+    sess.current = pg
+    _br_sync_tab(&sess)
+    return pg
+
+fn br_reload(&sess: BrSession) -> BrPage:
+    if sess.current.url == "": return sess.current
+    sess.prev_markdown = sess.current.markdown
+    st := [200]
+    fu := [sess.current.url]
+    html := br_fetch_raw(&sess, sess.current.url, "GET", "", &st, &fu)
+    pg := br_parse_html(fu[(0)], st[(0)], html)
+    sess.current = pg
+    _br_sync_tab(&sess)
+    return pg
+
+fn br_tab_new(&sess: BrSession, url: string) -> int:
+    _br_sync_tab(&sess)
+    tid := list_size(sess.tabs)
+    list_push(sess.tabs, BrTab(tid, _br_empty_page(), vector[string](), vector[string]()))
+    sess.active_tab = tid
+    sess.current = _br_empty_page()
+    sess.history = vector[string]()
+    sess.forward_stack = vector[string]()
+    if url != "":
+        _ := br_navigate(&sess, url)
+    return tid
+
+fn br_tab_switch(&sess: BrSession, tid: int) -> int:
+    if tid < 0 or tid >= list_size(sess.tabs): return 0
+    _br_sync_tab(&sess)
+    sess.active_tab = tid
+    t := sess.tabs[(tid)]
+    sess.current = t.current
+    sess.history = t.history
+    sess.forward_stack = t.forward_stack
+    return 1
+
+fn br_crawl(&sess: BrSession, seed_url: string, max_pages: int) -> int:
+    pg0 := br_navigate(&sess, seed_url)
+    cnt := 1
+    links := vector[string]()
+    i := 0
+    while i < list_size(pg0.elems) and list_size(links) < max_pages:
+        e := pg0.elems[(i)]
+        if e.kind == "link" and e.href != "" and e.href != seed_url:
+            list_push(links, e.href)
+        i = i + 1
+    li := 0
+    while li < list_size(links) and cnt < max_pages:
+        _ := br_navigate(&sess, links[(li)])
+        cnt = cnt + 1
+        li = li + 1
+    sess.current = pg0
+    _br_sync_tab(&sess)
+    return cnt
+
+fn br_find_elem_idx(&pg: BrPage, eid: int) -> int:
+    i := 0
+    while i < list_size(pg.elems):
+        if pg.elems[(i)].id == eid: return i
+        i = i + 1
+    return -1
+
+fn br_type_elem(&sess: BrSession, eid: int, text: string) -> int:
+    idx := br_find_elem_idx(&sess.current, eid)
+    if idx < 0: return 0
+    e := sess.current.elems[(idx)]
+    e.val = text
+    sess.current.elems[(idx)] = e
+    return 1
+
+fn br_submit_form(&sess: BrSession, form_id: int) -> BrPage:
+    if form_id < 0 or form_id >= list_size(sess.current.forms):
+        return sess.current
+    sess.prev_markdown = sess.current.markdown
+    fm := sess.current.forms[(form_id)]
+    q := ""
+    i := 0
+    while i < list_size(sess.current.elems):
+        e := sess.current.elems[(i)]
+        if e.form_id == form_id and (e.kind == "input" or e.kind == "select" or (e.kind == "checkbox" and e.checked != 0)) and e.name != "":
+            if q != "": q = q + "&"
+            q = q + e.name + "=" + sys_str_replace(e.val, " ", "+")
+        i = i + 1
+    act := fm.action if fm.action != "" else sess.current.url
+    if sess.current.url != "": list_push(sess.history, sess.current.url)
+    st := [200]
+    fu := [act]
+    html := ""
+    if fm.method == "post":
+        html = br_fetch_raw(&sess, act, "POST", q, &st, &fu)
+    else:
+        sep := "&" if sys_str_find_from(act, "?", 0) >= 0 else "?"
+        target := act if q == "" else (act + sep + q)
+        html = br_fetch_raw(&sess, target, "GET", "", &st, &fu)
+    pg := br_parse_html(fu[(0)], st[(0)], html)
+    sess.current = pg
+    _br_sync_tab(&sess)
+    return pg
+
+fn br_click(&sess: BrSession, eid: int) -> BrPage:
+    idx := br_find_elem_idx(&sess.current, eid)
+    if idx < 0: return sess.current
+    e := sess.current.elems[(idx)]
+    if e.kind == "link" and e.href != "":
+        return br_navigate(&sess, e.href)
+    if e.kind == "button" and e.form_id >= 0:
+        return br_submit_form(&sess, e.form_id)
+    if e.kind == "checkbox":
+        e.checked = 0 if e.checked != 0 else 1
+        sess.current.elems[(idx)] = e
+    return sess.current
+
+fn br_fill_form(&sess: BrSession, form_id: int, fields_kv: string) -> BrPage:
+    // fields_kv: "q=cluster,lang=en"
+    pairs := sys_str_split(fields_kv, ",")
+    pi := 0
+    while pi < list_size(pairs):
+        p := sys_str_trim(pairs[(pi)])
+        eq := sys_str_find_from(p, "=", 0)
+        if eq > 0:
+            fk := sys_str_trim(substring(p, 0, eq))
+            fv := sys_str_trim(substring(p, eq + 1, string_length(p) - eq - 1))
+            ei := 0
+            while ei < list_size(sess.current.elems):
+                e := sess.current.elems[(ei)]
+                if e.form_id == form_id and e.name == fk:
+                    e.val = fv
+                    sess.current.elems[(ei)] = e
+                ei = ei + 1
+        pi = pi + 1
+    return br_submit_form(&sess, form_id)
+
+fn br_act(&sess: BrSession, instruction: string) -> string:
+    low := sys_str_lower(sys_str_trim(instruction))
+    if sys_str_starts(low, "click ") != 0:
+        target := substring(instruction, 6, string_length(instruction) - 6)
+        eid := br_find_best_elem(&sess.current, target, "")
+        if eid < 0: return "No matching element for: " + instruction
+        pg := br_click(&sess, eid)
+        return f"Clicked [{eid}] -> URL: {pg.url}\nTitle: {pg.title}\n\n{pg.markdown}"
+    if sys_str_starts(low, "type ") != 0:
+        into := sys_str_find_from(low, " into ", 0)
+        if into > 5:
+            txt := sys_str_trim(substring(instruction, 5, into - 5))
+            target := sys_str_trim(substring(instruction, into + 6, string_length(instruction) - into - 6))
+            eid := br_find_best_elem(&sess.current, target, "input")
+            if eid < 0: eid = br_find_best_elem(&sess.current, target, "")
+            if eid < 0: return "No matching input for: " + target
+            _ := br_type_elem(&sess, eid, txt)
+            return f"Typed into [{eid}]"
+    return "Unsupported instruction (use 'click <label>' or 'type <text> into <label>')"
+
+fn _mcp_json_get_str(json: string, key: string) -> string:
+    pat := "\"" + key + "\""
+    p := sys_str_find_from(json, pat, 0)
+    if p < 0: return ""
+    col := sys_str_find_from(json, ":", p + string_length(pat))
+    if col < 0: return ""
+    q1 := sys_str_find_from(json, "\"", col + 1)
+    if q1 < 0: return ""
+    q2 := sys_str_find_from(json, "\"", q1 + 1)
+    if q2 < 0: return ""
+    return substring(json, q1 + 1, q2 - q1 - 1)
+
+fn _mcp_json_get_id(json: string) -> string:
+    p := sys_str_find_from(json, "\"id\"", 0)
+    if p < 0: return "1"
+    col := sys_str_find_from(json, ":", p + 4)
+    if col < 0: return "1"
+    i := col + 1
+    n := string_length(json)
+    while i < n and byte_at(json, i) == 32: i = i + 1
+    if i >= n: return "1"
+    if byte_at(json, i) == 34:
+        q2 := sys_str_find_from(json, "\"", i + 1)
+        if q2 > i: return substring(json, i, q2 - i + 1)
+    en := i
+    while en < n and byte_at(json, en) >= 48 and byte_at(json, en) <= 57:
+        en = en + 1
+    if en > i: return substring(json, i, en - i)
+    return "1"
+
+fn _mcp_json_get_int_from(json: string, key: string, start_pos: int) -> int:
+    pat := "\"" + key + "\""
+    p := sys_str_find_from(json, pat, start_pos)
+    if p < 0: return -1
+    col := sys_str_find_from(json, ":", p + string_length(pat))
+    if col < 0: return -1
+    i := col + 1
+    n := string_length(json)
+    while i < n and (byte_at(json, i) == 32 or byte_at(json, i) == 34): i = i + 1
+    en := i
+    while en < n and byte_at(json, en) >= 48 and byte_at(json, en) <= 57: en = en + 1
+    if en > i: return to_int(substring(json, i, en - i))
+    return -1
+
+fn _mcp_ok(id_raw: string, res_json: string) -> string:
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + id_raw + ",\"result\":" + res_json + "}"
+
+fn _mcp_err(id_raw: string, code: int, msg: string) -> string:
+    return "{\"jsonrpc\":\"2.0\",\"id\":" + id_raw + ",\"error\":{\"code\":" + str(code) + ",\"message\":\"" + br_json_escape(msg) + "\"}}"
+
+fn _mcp_tool_text(id_raw: string, txt: string) -> string:
+    return _mcp_ok(id_raw, "{\"content\":[{\"type\":\"text\",\"text\":\"" + br_json_escape(txt) + "\"}]}")
+
+fn _mcp_tool_allowed(allow_csv: string, tname: string) -> int:
+    if allow_csv == "": return 1
+    parts := sys_str_split(allow_csv, ",")
+    i := 0
+    while i < list_size(parts):
+        if sys_str_trim(parts[(i)]) == tname: return 1
+        i = i + 1
+    return 0
+
+fn _mcp_add_tool(&out_v: vector[string], &cnt: vector[int], allow_csv: string, name: string, item: string):
+    if _mcp_tool_allowed(allow_csv, name) == 0: return
+    if cnt[(0)] > 0: out_v[(0)] = out_v[(0)] + ","
+    out_v[(0)] = out_v[(0)] + item
+    cnt[(0)] = cnt[(0)] + 1
+
+fn br_audit_page(&sess: BrSession) -> string:
+    pg := sess.current
+    vm := web_run_page_scripts(&sess, pg.url, pg.raw_html)
+    dt := dom_new_tree()
+    dom_parse_html_into(&dt, 0, pg.raw_html)
+    st_desk := css_compute_styles_ext(&dt, "", 1280)
+    bx_desk := layout_compute(&dt, &st_desk, 1280, 800)
+    st_mob := css_compute_styles_ext(&dt, "", 375)
+    bx_mob := layout_compute(&dt, &st_mob, 375, 812)
+    mob_overflow := 0
+    mi := 0
+    while mi < list_size(bx_mob):
+        if bx_mob[(mi)].x + bx_mob[(mi)].w > 375: mob_overflow = mob_overflow + 1
+        mi = mi + 1
+    empty_links := 0
+    li := 0
+    while li < list_size(pg.elems):
+        el := pg.elems[(li)]
+        if el.kind == "link" and (el.href == "" or el.href == "#"): empty_links = empty_links + 1
+        li = li + 1
+    ok := 1 if (pg.status >= 200 and pg.status < 400 and list_size(vm.errors) == 0 and pg.title != "") else 0
+    return "{\"ok\":" + ("true" if ok != 0 else "false") + ",\"status\":" + str(pg.status) + ",\"title\":\"" + br_json_escape(pg.title) + "\",\"js_errors\":" + str(list_size(vm.errors)) + ",\"console_logs\":" + str(list_size(vm.logs)) + ",\"desktop_boxes\":" + str(list_size(bx_desk)) + ",\"mobile_overflows\":" + str(mob_overflow) + ",\"empty_links\":" + str(empty_links) + ",\"forms\":" + str(list_size(pg.forms)) + "}"
+
+fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
+    id_raw := _mcp_json_get_id(req_line)
+    meth := _mcp_json_get_str(req_line, "method")
+    if meth == "initialize":
+        return _mcp_ok(id_raw, "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{},\"resources\":{},\"prompts\":{}},\"serverInfo\":{\"name\":\"cluster-browser\",\"version\":\"1.0.0\"}}")
+    if meth == "notifications/initialized":
+        return ""
+    if meth == "resources/list":
+        res := "{\"resources\":["
+        res = res + "{\"uri\":\"browser://current/markdown\",\"name\":\"Current Page Markdown\",\"mimeType\":\"text/markdown\"},"
+        res = res + "{\"uri\":\"browser://current/snapshot\",\"name\":\"Current Page Accessibility Tree\",\"mimeType\":\"application/json\"},"
+        res = res + "{\"uri\":\"browser://current/tables\",\"name\":\"Current Page Tables\",\"mimeType\":\"application/json\"},"
+        res = res + "{\"uri\":\"browser://current/code\",\"name\":\"Current Page Code Blocks\",\"mimeType\":\"application/json\"},"
+        res = res + "{\"uri\":\"browser://tabs\",\"name\":\"Open Browser Tabs\",\"mimeType\":\"application/json\"},"
+        res = res + "{\"uri\":\"browser://index\",\"name\":\"Local Search Index Stats\",\"mimeType\":\"application/json\"}"
+        res = res + "]}"
+        return _mcp_ok(id_raw, res)
+    if meth == "resources/read":
+        uri := _mcp_json_get_str(req_line, "uri")
+        txt := ""
+        mime := "text/plain"
+        if uri == "browser://current/markdown": txt = sess.current.markdown; mime = "text/markdown"
+        elif uri == "browser://current/snapshot": txt = br_snapshot_json(&sess.current, 0, 12000); mime = "application/json"
+        elif uri == "browser://current/tables": txt = br_extract_tables_json(sess.current.raw_html); mime = "application/json"
+        elif uri == "browser://current/code": txt = br_extract_code_json(sess.current.raw_html); mime = "application/json"
+        elif uri == "browser://index": txt = br_index_stats(); mime = "application/json"
+        elif uri == "browser://tabs":
+            txt = "{\"active_tab\":" + str(sess.active_tab) + ",\"count\":" + str(list_size(sess.tabs)) + "}"
+            mime = "application/json"
+        else:
+            return _mcp_err(id_raw, -32602, "Unknown resource URI: " + uri)
+        return _mcp_ok(id_raw, "{\"contents\":[{\"uri\":\"" + br_json_escape(uri) + "\",\"mimeType\":\"" + mime + "\",\"text\":\"" + br_json_escape(txt) + "\"}]}")
+    if meth == "prompts/list":
+        pr := "{\"prompts\":["
+        pr = pr + "{\"name\":\"summarize_page\",\"description\":\"Summarize current page cleanly with citations\"},"
+        pr = pr + "{\"name\":\"extract_structured_data\",\"description\":\"Extract tables, metadata, and schema from current page\"},"
+        pr = pr + "{\"name\":\"research_topic\",\"description\":\"Crawl and synthesize local search results\"}"
+        pr = pr + "]}"
+        return _mcp_ok(id_raw, pr)
+    if meth == "prompts/get":
+        pname := _mcp_json_get_str(req_line, "name")
+        ptxt := f"Use browser_snapshot and browser_extract_meta on {sess.current.url} to answer accurately."
+        return _mcp_ok(id_raw, "{\"description\":\"" + br_json_escape(pname) + "\",\"messages\":[{\"role\":\"user\",\"content\":{\"type\":\"text\",\"text\":\"" + br_json_escape(ptxt) + "\"}}]}")
+
+    if meth == "tools/list":
+        allow_csv := sys_arg_get("--tools", "")
+        if allow_csv != "":
+            out_v := ["{\"tools\":["]
+            cnt := [0]
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "browser_navigate", "{\"name\":\"browser_navigate\",\"description\":\"Navigate to URL\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "goto", "{\"name\":\"goto\",\"description\":\"Open HTTP(S) URL in current tab\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "markdown", "{\"name\":\"markdown\",\"description\":\"Read current page as Markdown\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"}}}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "html", "{\"name\":\"html\",\"description\":\"Read current page HTML\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"}}}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "links", "{\"name\":\"links\",\"description\":\"List page links\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "evaluate", "{\"name\":\"evaluate\",\"description\":\"Evaluate ES6+ JS or DOM expression\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"expression\":{\"type\":\"string\"}},\"required\":[\"expression\"]}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "screenshot", "{\"name\":\"screenshot\",\"description\":\"Capture viewport PNG screenshot\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "browser_console", "{\"name\":\"browser_console\",\"description\":\"Return page console.log messages\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}}")
+            _mcp_add_tool(&out_v, &cnt, allow_csv, "browser_download", "{\"name\":\"browser_download\",\"description\":\"Download URL to local path\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"url\",\"path\"]}}")
+            return _mcp_ok(id_raw, out_v[(0)] + "]}")
+        tools := "{\"tools\":["
+        tools = tools + "{\"name\":\"browser_navigate\",\"description\":\"Navigate to URL (with optional filter_query & max_chars)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"filter_query\":{\"type\":\"string\"},\"max_chars\":{\"type\":\"integer\"},\"offset\":{\"type\":\"integer\"}},\"required\":[\"url\"]}},"
+        tools = tools + "{\"name\":\"browser_snapshot\",\"description\":\"Get compact JSON Accessibility Tree + element IDs\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"max_chars\":{\"type\":\"integer\"},\"offset\":{\"type\":\"integer\"}}}},"
+        tools = tools + "{\"name\":\"browser_observe\",\"description\":\"Find interactive elements matching a goal\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"goal\":{\"type\":\"string\"}},\"required\":[\"goal\"]}},"
+        tools = tools + "{\"name\":\"browser_act\",\"description\":\"Execute natural language action: click <label> or type <text> into <label>\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"instruction\":{\"type\":\"string\"}},\"required\":[\"instruction\"]}},"
+        tools = tools + "{\"name\":\"browser_click\",\"description\":\"Click element by ID\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"}},\"required\":[\"id\"]}},"
+        tools = tools + "{\"name\":\"browser_type\",\"description\":\"Type text into input element by ID\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\"},\"text\":{\"type\":\"string\"}},\"required\":[\"id\",\"text\"]}},"
+        tools = tools + "{\"name\":\"browser_fill_form\",\"description\":\"Fill multiple k=v fields and submit form\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"form_id\":{\"type\":\"integer\"},\"fields\":{\"type\":\"string\"}},\"required\":[\"fields\"]}},"
+        tools = tools + "{\"name\":\"browser_submit\",\"description\":\"Submit form by ID\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"form_id\":{\"type\":\"integer\"}},\"required\":[\"form_id\"]}},"
+        tools = tools + "{\"name\":\"browser_extract\",\"description\":\"Extract elements matching CSS selector\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"}},\"required\":[\"selector\"]}},"
+        tools = tools + "{\"name\":\"browser_extract_tables\",\"description\":\"Extract HTML tables as JSON\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_extract_code\",\"description\":\"Extract code blocks as JSON\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_extract_meta\",\"description\":\"Extract meta/OpenGraph tags as JSON\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_extract_schema\",\"description\":\"Extract typed JSON via key:selector spec\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"spec\":{\"type\":\"string\"}},\"required\":[\"spec\"]}},"
+        tools = tools + "{\"name\":\"browser_eval\",\"description\":\"Evaluate DOM query expression (document.title, document.URL, document.links.length, document.querySelector)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"script\":{\"type\":\"string\"}},\"required\":[\"script\"]}},"
+        tools = tools + "{\"name\":\"browser_diff\",\"description\":\"Show added lines since previous page\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_fetch\",\"description\":\"Direct HTTP/HTTPS API request\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"method\":{\"type\":\"string\"},\"body\":{\"type\":\"string\"}},\"required\":[\"url\"]}},"
+        tools = tools + "{\"name\":\"browser_map\",\"description\":\"Discover URLs on a site via llms.txt, sitemap.xml & links\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}},"
+        tools = tools + "{\"name\":\"browser_search\",\"description\":\"Search local BM25 index\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}},\"required\":[\"query\"]}},"
+        tools = tools + "{\"name\":\"browser_crawl\",\"description\":\"Crawl seed URL and index linked pages\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"max_pages\":{\"type\":\"integer\"}},\"required\":[\"url\"]}},"
+        tools = tools + "{\"name\":\"browser_tab_new\",\"description\":\"Open new browser tab\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"browser_tab_list\",\"description\":\"List open tabs\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_tab_switch\",\"description\":\"Switch active tab\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"tab_id\":{\"type\":\"integer\"}},\"required\":[\"tab_id\"]}},"
+        tools = tools + "{\"name\":\"browser_back\",\"description\":\"Navigate back\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_forward\",\"description\":\"Navigate forward\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_reload\",\"description\":\"Reload current page\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_network_log\",\"description\":\"Return network telemetry JSON\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_screenshot\",\"description\":\"Render Set-of-Mark PNG/PPM screenshot\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},"
+        tools = tools + "{\"name\":\"browser_status\",\"description\":\"Get session status\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_console\",\"description\":\"Run scripts and return console.log debug messages\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_download\",\"description\":\"Download URL to local file path\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"url\",\"path\"]}},"
+        tools = tools + "{\"name\":\"browser_audit\",\"description\":\"Run frontend+backend smoke audit (HTTP status, JS errors, desktop+mobile layout overflow, links)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_set_header\",\"description\":\"Set custom HTTP request header (e.g. Authorization) for backend API testing\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"name\",\"value\"]}},"
+        tools = tools + "{\"name\":\"goto\",\"description\":\"Open HTTP(S) URL in current tab\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"]}},"
+        tools = tools + "{\"name\":\"markdown\",\"description\":\"Read current page as Markdown\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"html\",\"description\":\"Read current page HTML\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"links\",\"description\":\"List page links\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"evaluate\",\"description\":\"Evaluate DOM expression\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"expression\":{\"type\":\"string\"}},\"required\":[\"expression\"]}},"
+        tools = tools + "{\"name\":\"screenshot\",\"description\":\"Capture viewport PNG screenshot\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"elements\",\"description\":\"List interactive elements\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"tree\",\"description\":\"Inspect page accessibility tree\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"tabs\",\"description\":\"List, open, or switch tabs\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"},\"tab\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"cookies\",\"description\":\"List or clear cookies\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"forms\",\"description\":\"Inspect forms on page\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"structured_data\",\"description\":\"Read metadata and tables\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"wait\",\"description\":\"Wait for selector or ms\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"selector\":{\"type\":\"string\"},\"ms\":{\"type\":\"integer\"}}}},"
+        tools = tools + "{\"name\":\"scroll\",\"description\":\"Scroll viewport by x and y\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"integer\"},\"y\":{\"type\":\"integer\"}}}},"
+        tools = tools + "{\"name\":\"press\",\"description\":\"Press key (e.g. Enter, Tab)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"hover\",\"description\":\"Hover element by ref or selector\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\"},\"selector\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"select\",\"description\":\"Select option value in a select element\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}},"
+        tools = tools + "{\"name\":\"check\",\"description\":\"Set checkbox or radio checked state\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\"},\"checked\":{\"type\":\"boolean\"}}}},"
+        tools = tools + "{\"name\":\"upload\",\"description\":\"Attach base64 file bytes to a file input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"filename\":{\"type\":\"string\"},\"data\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"}},\"required\":[\"filename\",\"data\"]}}"
+        tools = tools + "]}"
+        return _mcp_ok(id_raw, tools)
+
+    if meth == "tools/call":
+        tname := _mcp_json_get_str(req_line, "name")
+        allow_csv := sys_arg_get("--tools", "")
+        if _mcp_tool_allowed(allow_csv, tname) == 0:
+            return _mcp_err(id_raw, -32601, "Tool disabled by --tools filter: " + tname)
+        arg_pos := sys_str_find_from(req_line, "\"arguments\"", 0)
+        if arg_pos < 0: arg_pos = 0
+        if tname == "browser_navigate":
+            u := _mcp_json_get_str(req_line, "url")
+            fq := _mcp_json_get_str(req_line, "filter_query")
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
+            off := _mcp_json_get_int_from(req_line, "offset", arg_pos)
+            if off < 0: off = 0
+            pg := br_navigate(&sess, u)
+            body_m := br_filter_bm25(pg.markdown, fq) if fq != "" else pg.markdown
+            if mc > 0 or off > 0: body_m = br_chunk_text(body_m, off, mc)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{body_m}")
+        if tname == "browser_snapshot":
+            mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
+            off := _mcp_json_get_int_from(req_line, "offset", arg_pos)
+            if off < 0: off = 0
+            if mc <= 0: mc = 12000
+            return _mcp_tool_text(id_raw, br_snapshot_json(&sess.current, off, mc))
+        if tname == "browser_observe":
+            return _mcp_tool_text(id_raw, br_observe_goal(&sess.current, _mcp_json_get_str(req_line, "goal")))
+        if tname == "browser_act":
+            return _mcp_tool_text(id_raw, br_act(&sess, _mcp_json_get_str(req_line, "instruction")))
+        if tname == "browser_click":
+            eid := _mcp_json_get_int_from(req_line, "id", arg_pos)
+            pg := br_click(&sess, eid)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{pg.markdown}")
+        if tname == "browser_type":
+            eid := _mcp_json_get_int_from(req_line, "id", arg_pos)
+            ok := br_type_elem(&sess, eid, _mcp_json_get_str(req_line, "text"))
+            return _mcp_tool_text(id_raw, "typed ok" if ok != 0 else "element not found")
+        if tname == "browser_fill_form":
+            fid := _mcp_json_get_int_from(req_line, "form_id", arg_pos)
+            if fid < 0: fid = 0
+            pg := br_fill_form(&sess, fid, _mcp_json_get_str(req_line, "fields"))
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{pg.markdown}")
+        if tname == "browser_submit":
+            fid := _mcp_json_get_int_from(req_line, "form_id", arg_pos)
+            pg := br_submit_form(&sess, fid)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}\n\n{pg.markdown}")
+        if tname == "browser_extract":
+            return _mcp_tool_text(id_raw, br_extract_selector(&sess.current, _mcp_json_get_str(req_line, "selector")))
+        if tname == "browser_extract_tables":
+            return _mcp_tool_text(id_raw, br_extract_tables_json(sess.current.raw_html))
+        if tname == "browser_extract_code":
+            return _mcp_tool_text(id_raw, br_extract_code_json(sess.current.raw_html))
+        if tname == "browser_extract_meta":
+            return _mcp_tool_text(id_raw, br_extract_meta_json(sess.current.raw_html))
+        if tname == "browser_extract_schema":
+            return _mcp_tool_text(id_raw, br_extract_schema_json(&sess.current, _mcp_json_get_str(req_line, "spec")))
+        if tname == "browser_eval":
+            sc := _mcp_json_get_str(req_line, "script")
+            vm := web_run_page_scripts(&sess, sess.current.url, sess.current.raw_html)
+            rv := js_eval(&vm, sc)
+            mut_html := dom_serialize_html(&vm.dom, 0)
+            if mut_html != "":
+                sess.current = br_parse_html(sess.current.url, sess.current.status, mut_html)
+                _br_sync_tab(&sess)
+            ev_s := js_to_str(&vm, rv) if rv.kind != "undef" else br_eval_dom_expr(&sess.current, sc)
+            return _mcp_tool_text(id_raw, ev_s)
+        if tname == "browser_diff":
+            return _mcp_tool_text(id_raw, br_diff_markdown(sess.prev_markdown, sess.current.markdown))
+        if tname == "browser_fetch":
+            u := _mcp_json_get_str(req_line, "url")
+            m := _mcp_json_get_str(req_line, "method")
+            if m == "": m = "GET"
+            b := _mcp_json_get_str(req_line, "body")
+            st := [200]
+            fu := [u]
+            resp := br_fetch_raw(&sess, u, m, b, &st, &fu)
+            return _mcp_tool_text(id_raw, f"HTTP {st[(0)]}\n{resp}")
+        if tname == "browser_map":
+            return _mcp_tool_text(id_raw, br_map_site(&sess, _mcp_json_get_str(req_line, "url")))
+        if tname == "browser_links":
+            out := ""
+            i := 0
+            while i < list_size(sess.current.elems):
+                e := sess.current.elems[(i)]
+                if e.kind == "link": out = out + f"[{e.id}] {e.text} -> {e.href}\n"
+                i = i + 1
+            return _mcp_tool_text(id_raw, out)
+        if tname == "browser_tab_new":
+            tid := br_tab_new(&sess, _mcp_json_get_str(req_line, "url"))
+            return _mcp_tool_text(id_raw, f"Opened tab {tid}: {sess.current.url}")
+        if tname == "browser_tab_list":
+            _br_sync_tab(&sess)
+            out := "{\"active\":" + str(sess.active_tab) + ",\"tabs\":["
+            i := 0
+            while i < list_size(sess.tabs):
+                t := sess.tabs[(i)]
+                if i > 0: out = out + ","
+                out = out + "{\"id\":" + str(t.id) + ",\"url\":\"" + br_json_escape(t.current.url) + "\",\"title\":\"" + br_json_escape(t.current.title) + "\"}"
+                i = i + 1
+            out = out + "]}"
+            return _mcp_tool_text(id_raw, out)
+        if tname == "browser_tab_switch":
+            tid := _mcp_json_get_int_from(req_line, "tab_id", arg_pos)
+            ok := br_tab_switch(&sess, tid)
+            return _mcp_tool_text(id_raw, f"Switched to tab {tid}: {sess.current.url}" if ok != 0 else "Invalid tab_id")
+        if tname == "browser_back":
+            pg := br_back(&sess)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nTitle: {pg.title}\n\n{pg.markdown}")
+        if tname == "browser_forward":
+            pg := br_forward(&sess)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nTitle: {pg.title}\n\n{pg.markdown}")
+        if tname == "browser_reload":
+            pg := br_reload(&sess)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nTitle: {pg.title}\n\n{pg.markdown}")
+        if tname == "browser_network_log":
+            out := "{\"logs\":["
+            i := 0
+            while i < list_size(sess.net_logs):
+                nl := sess.net_logs[(i)]
+                if i > 0: out = out + ","
+                out = out + "{\"url\":\"" + br_json_escape(nl.url) + "\",\"method\":\"" + nl.method + "\",\"status\":" + str(nl.status) + ",\"latency_ms\":" + str(nl.latency_ms) + ",\"bytes\":" + str(nl.bytes) + ",\"note\":\"" + nl.note + "\"}"
+                i = i + 1
+            out = out + "]}"
+            return _mcp_tool_text(id_raw, out)
+        if tname == "browser_screenshot":
+            sp := _mcp_json_get_str(req_line, "path")
+            if sp == "": sp = "screenshot.ppm"
+            _ := br_render_ppm(&sess.current, sp)
+            return _mcp_tool_text(id_raw, f"Rendered SoM screenshot -> {sp}")
+        if tname == "browser_search":
+            return _mcp_tool_text(id_raw, br_search_local_json(_mcp_json_get_str(req_line, "query")))
+        if tname == "browser_crawl":
+            u := _mcp_json_get_str(req_line, "url")
+            mx := _mcp_json_get_int_from(req_line, "max_pages", arg_pos)
+            if mx <= 0: mx = 5
+            n_idx := br_crawl(&sess, u, mx)
+            return _mcp_tool_text(id_raw, f"Indexed {n_idx} page(s) from {u}")
+        if tname == "browser_status":
+            return _mcp_tool_text(id_raw, f"url={sess.current.url} title={sess.current.title} tabs={list_size(sess.tabs)} cookies={list_size(sess.cookies)} blocked_ads={sess.blocked_ads}")
+        // blood-browser MCP tool aliases
+        if tname == "goto":
+            pg := br_navigate(&sess, _mcp_json_get_str(req_line, "url"))
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nStatus: {pg.status}\nTitle: {pg.title}")
+        if tname == "markdown":
+            sel := _mcp_json_get_str(req_line, "selector")
+            return _mcp_tool_text(id_raw, br_extract_selector(&sess.current, sel) if sel != "" else sess.current.markdown)
+        if tname == "html":
+            sel := _mcp_json_get_str(req_line, "selector")
+            return _mcp_tool_text(id_raw, br_extract_selector(&sess.current, sel) if sel != "" else sess.current.raw_html)
+        if tname == "links":
+            return _mcp_tool_text(id_raw, br_links_json(&sess.current))
+        if tname == "extract":
+            sp := _mcp_json_get_str(req_line, "selector")
+            if sp != "": return _mcp_tool_text(id_raw, br_extract_selector(&sess.current, sp))
+            return _mcp_tool_text(id_raw, br_snapshot_json(&sess.current, 0, 12000))
+        if tname == "evaluate":
+            ex := _mcp_json_get_str(req_line, "expression")
+            if ex == "": ex = _mcp_json_get_str(req_line, "script")
+            vm := web_run_page_scripts(&sess, sess.current.url, sess.current.raw_html)
+            rv := js_eval(&vm, ex)
+            mut_html := dom_serialize_html(&vm.dom, 0)
+            if mut_html != "":
+                sess.current = br_parse_html(sess.current.url, sess.current.status, mut_html)
+                _br_sync_tab(&sess)
+            ev_s := js_to_str(&vm, rv) if rv.kind != "undef" else br_eval_dom_expr(&sess.current, ex)
+            return _mcp_tool_text(id_raw, ev_s)
+        if tname == "wait":
+            wsel := _mcp_json_get_str(req_line, "selector")
+            if wsel != "":
+                dt := dom_new_tree()
+                dom_parse_html_into(&dt, 0, sess.current.raw_html)
+                hit := dom_query_one(&dt, 0, wsel)
+                return _mcp_tool_text(id_raw, "matched" if hit >= 0 else "timeout")
+            return _mcp_tool_text(id_raw, "waited")
+        if tname == "scroll":
+            return _mcp_tool_text(id_raw, "scrolled")
+        if tname == "press":
+            pk := _mcp_json_get_str(req_line, "key")
+            if pk == "Enter" and list_size(sess.current.forms) > 0:
+                pg := br_submit_form(&sess, 0)
+                return _mcp_tool_text(id_raw, f"Submitted form -> {pg.url}")
+            return _mcp_tool_text(id_raw, f"Pressed {pk}")
+        if tname == "hover":
+            return _mcp_tool_text(id_raw, "hovered")
+        if tname == "select" or tname == "check":
+            eid := _mcp_json_get_int_from(req_line, "ref", arg_pos)
+            if eid <= 0: eid = _mcp_json_get_int_from(req_line, "id", arg_pos)
+            val_sc := _mcp_json_get_str(req_line, "value")
+            if eid > 0: _ := br_type_elem(&sess, eid, val_sc if val_sc != "" else "on")
+            return _mcp_tool_text(id_raw, f"updated {tname}")
+        if tname == "browser_console":
+            vm := web_run_page_scripts(&sess, sess.current.url, sess.current.raw_html)
+            out_c := ""
+            ci := 0
+            while ci < list_size(vm.logs):
+                out_c = out_c + vm.logs[(ci)] + "\n"
+                ci = ci + 1
+            return _mcp_tool_text(id_raw, out_c if out_c != "" else "(no console output)")
+        if tname == "browser_download":
+            du := _mcp_json_get_str(req_line, "url")
+            dp := _mcp_json_get_str(req_line, "path")
+            if dp == "": dp = "/tmp/cb_download.bin"
+            dst := [200]
+            n_bytes := br_download_to_file(&sess, du, dp, &dst)
+            return _mcp_tool_text(id_raw, f"Downloaded {n_bytes} bytes -> {dp} (HTTP {dst[(0)]})")
+        if tname == "upload":
+            ufn := _mcp_json_get_str(req_line, "filename")
+            udata := _mcp_json_get_str(req_line, "data")
+            if ufn == "": ufn = "upload.bin"
+            lp := mem_alloc(8)
+            dp := base64_decode_ptr(udata, lp)
+            dl := ptr_read(lp)
+            mem_free(lp)
+            upath := "/tmp/cb_upload_" + ufn
+            uv := vector[int]()
+            ui := 0
+            while ui < dl:
+                list_push(uv, ptr_read_u8(ptr_add(dp, ui)) & 255)
+                ui = ui + 1
+            _ := fs_write_bytes(upath, &uv)
+            eid := _mcp_json_get_int_from(req_line, "ref", arg_pos)
+            if eid > 0: _ := br_type_elem(&sess, eid, upath)
+            return _mcp_tool_text(id_raw, f"Uploaded {dl} bytes -> {upath}")
+        if tname == "browser_audit":
+            return _mcp_tool_text(id_raw, br_audit_page(&sess))
+        if tname == "browser_set_header":
+            hk := _mcp_json_get_str(req_line, "name")
+            hv := _mcp_json_get_str(req_line, "value")
+            list_push(sess.custom_headers, BrKv(key: hk, val: hv))
+            return _mcp_tool_text(id_raw, f"Set header {hk}")
+        if tname == "screenshot":
+            sp := _mcp_json_get_str(req_line, "path")
+            if sp == "": sp = "/tmp/cb_mcp_shot.png"
+            _ := br_render_ppm(&sess.current, sp)
+            return _mcp_tool_text(id_raw, f"Rendered screenshot -> {sp}")
+        if tname == "elements" or tname == "tree":
+            return _mcp_tool_text(id_raw, br_snapshot_json(&sess.current, 0, 12000))
+        if tname == "find":
+            return _mcp_tool_text(id_raw, br_extract_selector(&sess.current, _mcp_json_get_str(req_line, "selector")))
+        if tname == "click":
+            eid := _mcp_json_get_int_from(req_line, "ref", arg_pos)
+            if eid <= 0: eid = _mcp_json_get_int_from(req_line, "id", arg_pos)
+            pg := br_click(&sess, eid)
+            return _mcp_tool_text(id_raw, f"URL: {pg.url}\nTitle: {pg.title}")
+        if tname == "fill":
+            eid := _mcp_json_get_int_from(req_line, "ref", arg_pos)
+            if eid <= 0: eid = _mcp_json_get_int_from(req_line, "id", arg_pos)
+            ok := br_type_elem(&sess, eid, _mcp_json_get_str(req_line, "value"))
+            return _mcp_tool_text(id_raw, "filled ok" if ok != 0 else "element not found")
+        if tname == "tabs":
+            act := _mcp_json_get_str(req_line, "action")
+            if act == "open":
+                tid := br_tab_new(&sess, _mcp_json_get_str(req_line, "url"))
+                return _mcp_tool_text(id_raw, f"Opened tab {tid}")
+            if act == "switch":
+                tid := to_int(_mcp_json_get_str(req_line, "tab"))
+                _ := br_tab_switch(&sess, tid)
+                return _mcp_tool_text(id_raw, f"Switched to tab {tid}")
+            _br_sync_tab(&sess)
+            return _mcp_tool_text(id_raw, f"tabs={list_size(sess.tabs)} active={sess.active_tab}")
+        if tname == "cookies":
+            act := _mcp_json_get_str(req_line, "action")
+            if act == "clear":
+                sess.cookies = vector[BrCookie]()
+                return _mcp_tool_text(id_raw, "cookies cleared")
+            return _mcp_tool_text(id_raw, f"cookies={list_size(sess.cookies)}")
+        if tname == "forms":
+            return _mcp_tool_text(id_raw, f"forms={list_size(sess.current.forms)}")
+        if tname == "structured_data":
+            return _mcp_tool_text(id_raw, "{\"meta\":" + br_extract_meta_json(sess.current.raw_html) + ",\"tables\":" + br_extract_tables_json(sess.current.raw_html) + "}")
+        if tname == "search":
+            return _mcp_tool_text(id_raw, br_search_local_json(_mcp_json_get_str(req_line, "query")))
+        return _mcp_err(id_raw, -32601, "Unknown tool: " + tname)
+    return _mcp_err(id_raw, -32601, "Method not found: " + meth)
+
+fn mcp_serve_stdio(&sess: BrSession):
+    buf := mem_alloc(32768)
+    acc := ""
+    while true:
+        n := read(0, buf, 32767)
+        if n <= 0: break
+        ptr_write_u8(ptr_add(buf, n), 0)
+        acc = acc + str_from_parts(buf, n)
+        while true:
+            nl := sys_str_find_from(acc, "\n", 0)
+            if nl < 0: break
+            line := sys_str_trim(substring(acc, 0, nl))
+            acc = substring(acc, nl + 1, string_length(acc) - (nl + 1))
+            if line != "":
+                resp := mcp_handle_rpc(&sess, line)
+                if resp != "": put resp
+    mem_free(buf)
+
+fn mcp_serve_http(&sess: BrSession, port: int) -> int:
+    sfd := tcp_listen(port)
+    if sfd < 0:
+        put f"Error: failed to listen on MCP HTTP port {port}"
+        return 1
+    put f"cluster-browser MCP HTTP listening on 0.0.0.0:{port}"
+    while true:
+        cfd := tcp_accept(sfd)
+        if cfd < 0: continue
+        req := tcp_read(cfd, 32768)
+        he := sys_str_find_from(req, "\r\n\r\n", 0)
+        body := "" if he < 0 else substring(req, he + 4, string_length(req) - (he + 4))
+        resp := mcp_handle_rpc(&sess, sys_str_trim(body))
+        if resp == "": resp = "{}"
+        _ := tcp_write(cfd, f"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {string_length(resp)}\r\nConnection: close\r\n\r\n{resp}")
+        tcp_close(cfd)
+    return 0

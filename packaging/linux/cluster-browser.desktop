@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Cluster Browser
+Comment=100% Pure-Cluster lightweight browser and MCP AI agent server
+Exec=/usr/local/bin/cluster-browser tui
+Icon=cluster-browser
+Terminal=true
+Type=Application
+Categories=Network;WebBrowser;
+StartupNotify=true
