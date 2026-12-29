@@ -86,3 +86,4 @@ model BrSession:
     profile_dir: string
     proxy_url: string
     max_body_bytes: int
+    engine_mode: string

@@ -14,6 +14,97 @@ import render
 import search
 
 extern fn read(fd: int, buf: ptr, n: int) -> int
+extern fn write(fd: int, buf: ptr, n: int) -> int
+extern fn system(cmd: ptr) -> int
+
+fn _mcp_safe_shell_url(u: string) -> int:
+    if u == "": return 0
+    if sys_str_starts(u, "http://") == 0 and sys_str_starts(u, "https://") == 0: return 0
+    n := string_length(u)
+    i := 0
+    while i < n:
+        c := byte_at(u, i)
+        if c == 39 or c == 34 or c == 96 or c == 36 or c == 59 or c == 38 or c == 124 or c == 10 or c == 13:
+            return 0
+        i = i + 1
+    return 1
+
+fn _br_chromium_dump_dom(u: string) -> string:
+    if _mcp_safe_shell_url(u) == 0: return ""
+    tmp_p := "/tmp/cb_chrome_dom.html"
+    cmd := f"(chromium --headless --no-sandbox --dump-dom --virtual-time-budget=3000 '{u}' > {tmp_p} 2>/dev/null || google-chrome --headless --no-sandbox --dump-dom --virtual-time-budget=3000 '{u}' > {tmp_p} 2>/dev/null)"
+    n := string_length(cmd)
+    cbuf := mem_alloc(n + 1)
+    i := 0
+    while i < n:
+        ptr_write_u8(ptr_add(cbuf, i), byte_at(cmd, i))
+        i = i + 1
+    ptr_write_u8(ptr_add(cbuf, n), 0)
+    _ := system(cbuf)
+    mem_free(cbuf)
+    if fs_is_file(tmp_p) == 1:
+        out := read_text(tmp_p)
+        if string_length(out) > 20: return out
+    return ""
+
+fn br_session_save(&sess: BrSession, dir: string) -> int:
+    if dir == "": return 0
+    out := ""
+    i := 0
+    while i < list_size(sess.cookies):
+        ck := sess.cookies[(i)]
+        out = out + "C\t" + ck.host + "\t" + ck.name + "\t" + ck.val + "\n"
+        i = i + 1
+    j := 0
+    while j < list_size(sess.storage):
+        kv := sess.storage[(j)]
+        out = out + "S\t" + kv.key + "\t" + kv.val + "\n"
+        j = j + 1
+    _ := write_text(dir + "/session.db", out)
+    return 1
+
+fn br_session_load(&sess: BrSession, dir: string) -> int:
+    if dir == "": return 0
+    p := dir + "/session.db"
+    if fs_is_file(p) == 0: return 0
+    lines := sys_str_split_lines(read_text(p))
+    i := 0
+    while i < list_size(lines):
+        ln := lines[(i)]
+        parts := sys_str_split(ln, "\t")
+        if list_size(parts) >= 4 and parts[(0)] == "C":
+            list_push(sess.cookies, BrCookie(host: parts[(1)], name: parts[(2)], val: parts[(3)]))
+        elif list_size(parts) >= 3 and parts[(0)] == "S":
+            list_push(sess.storage, BrKv(key: parts[(1)], val: parts[(2)]))
+        i = i + 1
+    return 1
+
+fn br_trace_export(&sess: BrSession) -> string:
+    out := "{\"url\":\"" + br_json_escape(sess.current.url) + "\",\"title\":\"" + br_json_escape(sess.current.title) + "\",\"engine\":\"" + br_json_escape(sess.engine_mode) + "\",\"cookies_count\":" + str(list_size(sess.cookies)) + ",\"tabs\":" + str(list_size(sess.tabs)) + ",\"net_logs\":["
+    i := 0
+    while i < list_size(sess.net_logs):
+        nl := sess.net_logs[(i)]
+        if i > 0: out = out + ","
+        out = out + "{\"url\":\"" + br_json_escape(nl.url) + "\",\"method\":\"" + nl.method + "\",\"status\":" + str(nl.status) + ",\"latency_ms\":" + str(nl.latency_ms) + ",\"bytes\":" + str(nl.bytes) + ",\"note\":\"" + br_json_escape(nl.note) + "\"}"
+        i = i + 1
+    out = out + "]}"
+    return out
+
+fn _mcp_write_line(s: string):
+    n := string_length(s)
+    total := n + 1
+    b := mem_alloc(total)
+    i := 0
+    while i < n:
+        ptr_write_u8(ptr_add(b, i), byte_at(s, i))
+        i = i + 1
+    ptr_write_u8(ptr_add(b, n), 10)
+    done := 0
+    while done < total:
+        w := write(1, ptr_add(b, done), total - done)
+        if w <= 0: break
+        done = done + w
+    mem_free(b)
 
 fn _br_empty_page() -> BrPage:
     return BrPage("", 0, "", "", "", "", vector[BrElem](), vector[BrForm](), vector[string]())
@@ -27,7 +118,7 @@ fn br_new_session() -> BrSession:
         vector[BrCookie](), vector[BrKv](), vector[BrKv](), vector[BrNetLog](), vector[BrCacheItem](),
         0, 1, 0, 0,
         vector[string](), vector[string](),
-        "", "", "", 2097152
+        "", "", "", 2097152, "fast"
     )
 
 fn _br_sync_tab(&sess: BrSession):
@@ -49,6 +140,14 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
     fu := [url]
     html := br_fetch_raw(&sess, url, "GET", "", &st, &fu)
     pg := br_parse_html(fu[(0)], st[(0)], html)
+    if sess.engine_mode == "chromium":
+        ch_html := _br_chromium_dump_dom(fu[(0)])
+        if ch_html != "":
+            pg = br_parse_html(fu[(0)], st[(0)], ch_html)
+            br_index_page(&pg)
+            sess.current = pg
+            _br_sync_tab(&sess)
+            return pg
     if sys_arg_has("--no-js") == 0 and sys_str_find_from(sys_str_lower(html), "<script", 0) >= 0:
         vm := web_run_page_scripts(&sess, pg.url, html)
         mut_html := dom_serialize_html(&vm.dom, 0)
@@ -56,9 +155,13 @@ fn br_navigate(&sess: BrSession, url: string) -> BrPage:
             pg = br_parse_html(pg.url, pg.status, mut_html)
             dt := js_obj_get(&vm, js_env_get(&vm, vm.global_env, "document"), "title")
             if dt.kind == "str" and dt.str_val != "": pg.title = dt.str_val
+    if sess.engine_mode == "auto" and string_length(pg.markdown) < 40 and sys_str_find_from(sys_str_lower(html), "<script", 0) >= 0:
+        ch_auto := _br_chromium_dump_dom(fu[(0)])
+        if ch_auto != "": pg = br_parse_html(fu[(0)], st[(0)], ch_auto)
     br_index_page(&pg)
     sess.current = pg
     _br_sync_tab(&sess)
+    if sess.profile_dir != "": _ := br_session_save(&sess, sess.profile_dir)
     return pg
 
 fn br_back(&sess: BrSession) -> BrPage:
@@ -330,10 +433,14 @@ fn br_audit_page(&sess: BrSession) -> string:
 fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
     id_raw := _mcp_json_get_id(req_line)
     meth := _mcp_json_get_str(req_line, "method")
-    if meth == "initialize":
+    if meth == "initialize" or meth == "server/discover":
         return _mcp_ok(id_raw, "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{},\"resources\":{},\"prompts\":{}},\"serverInfo\":{\"name\":\"cluster-browser\",\"version\":\"1.0.0\"}}")
-    if meth == "notifications/initialized":
+    if meth == "ping":
+        return _mcp_ok(id_raw, "{}")
+    if sys_str_starts(meth, "notifications/") != 0:
         return ""
+    if meth == "resources/templates/list":
+        return _mcp_ok(id_raw, "{\"resourceTemplates\":[{\"uriTemplate\":\"browser://tab/{id}\",\"name\":\"Browser Tab State\",\"mimeType\":\"application/json\"}]}")
     if meth == "resources/list":
         res := "{\"resources\":["
         res = res + "{\"uri\":\"browser://current/markdown\",\"name\":\"Current Page Markdown\",\"mimeType\":\"text/markdown\"},"
@@ -437,7 +544,11 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         tools = tools + "{\"name\":\"hover\",\"description\":\"Hover element by ref or selector\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\"},\"selector\":{\"type\":\"string\"}}}},"
         tools = tools + "{\"name\":\"select\",\"description\":\"Select option value in a select element\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"value\"]}},"
         tools = tools + "{\"name\":\"check\",\"description\":\"Set checkbox or radio checked state\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"ref\":{\"type\":\"string\"},\"checked\":{\"type\":\"boolean\"}}}},"
-        tools = tools + "{\"name\":\"upload\",\"description\":\"Attach base64 file bytes to a file input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"filename\":{\"type\":\"string\"},\"data\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"}},\"required\":[\"filename\",\"data\"]}}"
+        tools = tools + "{\"name\":\"upload\",\"description\":\"Attach base64 file bytes to a file input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"filename\":{\"type\":\"string\"},\"data\":{\"type\":\"string\"},\"ref\":{\"type\":\"string\"}},\"required\":[\"filename\",\"data\"]}},"
+        tools = tools + "{\"name\":\"browser_session_save\",\"description\":\"Persist cookies and storage to profile directory\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"browser_session_load\",\"description\":\"Load cookies and storage from profile directory\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"dir\":{\"type\":\"string\"}}}},"
+        tools = tools + "{\"name\":\"browser_trace_export\",\"description\":\"Export structured session & network trace JSON (secrets redacted)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},"
+        tools = tools + "{\"name\":\"browser_block_domain\",\"description\":\"Block requests matching a domain (ads/trackers/mocking)\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"domain\":{\"type\":\"string\"}},\"required\":[\"domain\"]}}"
         tools = tools + "]}"
         return _mcp_ok(id_raw, tools)
 
@@ -461,8 +572,14 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
         if tname == "browser_snapshot":
             mc := _mcp_json_get_int_from(req_line, "max_chars", arg_pos)
             off := _mcp_json_get_int_from(req_line, "offset", arg_pos)
+            sfmt := _mcp_json_get_str(req_line, "format")
             if off < 0: off = 0
             if mc <= 0: mc = 12000
+            if sfmt == "markdown":
+                md_s := br_chunk_text(sess.current.markdown, off, mc)
+                return _mcp_tool_text(id_raw, md_s)
+            if sfmt == "diff":
+                return _mcp_tool_text(id_raw, br_diff_markdown(sess.prev_markdown, sess.current.markdown))
             return _mcp_tool_text(id_raw, br_snapshot_json(&sess.current, off, mc))
         if tname == "browser_observe":
             return _mcp_tool_text(id_raw, br_observe_goal(&sess.current, _mcp_json_get_str(req_line, "goal")))
@@ -711,6 +828,22 @@ fn mcp_handle_rpc(&sess: BrSession, req_line: string) -> string:
             return _mcp_tool_text(id_raw, "{\"meta\":" + br_extract_meta_json(sess.current.raw_html) + ",\"tables\":" + br_extract_tables_json(sess.current.raw_html) + "}")
         if tname == "search":
             return _mcp_tool_text(id_raw, br_search_local_json(_mcp_json_get_str(req_line, "query")))
+        if tname == "browser_session_save":
+            sdir := _mcp_json_get_str(req_line, "dir")
+            if sdir == "": sdir = sess.profile_dir
+            ok_s := br_session_save(&sess, sdir)
+            return _mcp_tool_text(id_raw, f"Saved session -> {sdir}" if ok_s != 0 else "No profile directory specified")
+        if tname == "browser_session_load":
+            ldir := _mcp_json_get_str(req_line, "dir")
+            if ldir == "": ldir = sess.profile_dir
+            ok_l := br_session_load(&sess, ldir)
+            return _mcp_tool_text(id_raw, f"Loaded session <- {ldir}" if ok_l != 0 else "No saved session found")
+        if tname == "browser_trace_export":
+            return _mcp_tool_text(id_raw, br_trace_export(&sess))
+        if tname == "browser_block_domain":
+            bdom := _mcp_json_get_str(req_line, "domain")
+            if bdom != "": list_push(sess.block_domains, bdom)
+            return _mcp_tool_text(id_raw, f"Blocked domain {bdom}")
         return _mcp_err(id_raw, -32601, "Unknown tool: " + tname)
     return _mcp_err(id_raw, -32601, "Method not found: " + meth)
 
@@ -729,7 +862,7 @@ fn mcp_serve_stdio(&sess: BrSession):
             acc = substring(acc, nl + 1, string_length(acc) - (nl + 1))
             if line != "":
                 resp := mcp_handle_rpc(&sess, line)
-                if resp != "": put resp
+                if resp != "": _mcp_write_line(resp)
     mem_free(buf)
 
 fn mcp_serve_http(&sess: BrSession, port: int) -> int:

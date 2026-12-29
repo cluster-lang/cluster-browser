@@ -16,10 +16,11 @@ Zero-dependency lightweight browser, CLI, HTTP/CDP/WebDriver server, and built-i
 
 ## Build & Install
 
-Requires the [Cluster compiler (`cl`)](https://github.com/cluster-lang).
+Requires the [Cluster compiler (`cl`)](https://github.com/cluster-lang). Use the **LLVM IR + static `libcluster_rt.a`** pipeline (the release build path):
 
 ```bash
-# Build, run the full test suite, build the .deb package, and install to ~/.local/bin/cluster-browser
+# Build, run the full test suite (including persistent-stdin MCP flush checks),
+# build the .deb package, and install to ~/.local/bin/cluster-browser
 bash tests/run_all.sh
 ```
 
@@ -28,6 +29,17 @@ Or build the `.deb` / multi-OS artifacts:
 ```bash
 bash packaging/build_all.sh
 ```
+
+> [!NOTE]
+> After upgrading `~/.local/bin/cluster-browser`, restart OpenCode / Claude Code / Antigravity (or toggle `enabled` in MCP config) so the running client spawns the updated MCP binary.
+
+## CLI & MCP Flags
+
+- `--allow-localhost`: Allow navigating/fetching `127.0.0.1` / `localhost` (blocked by default for SSRF protection).
+- `--profile <dir>`: Persist cookies and storage (`session.db`) across runs.
+- `--engine fast|chromium|auto`: Use the pure-Cluster engine (`fast`, default), Chromium headless fallback (`chromium`), or automatic fallback (`auto`).
+- `--tools <csv>`: Restrict exposed MCP tools.
+- `--isolate`: Run page evaluation in a forked worker process.
 
 ## One-Command MCP Install
 

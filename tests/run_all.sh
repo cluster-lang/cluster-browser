@@ -1,9 +1,32 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-CL="/media/alamgir-zk/debian13-hdd/alamgir-zk/Cluster-Family/cluster-lang/bin/cl"
-CLANG="/media/alamgir/debian13-hdd/alamgir-zk/Cluster-Family/cluster-lang/cluster-compiler-binary/bin/clang"
-RT="/media/alamgir-zk/debian13-hdd/alamgir-zk/Cluster-Family/cluster-lang/lib/runtime/libcluster_rt.a"
+
+detect_cl_root() {
+  if [ -n "${CL_ROOT:-}" ] && [ -x "$CL_ROOT/bin/cl" ]; then echo "$CL_ROOT"; return; fi
+  local bin_cl
+  bin_cl="$(command -v cl 2>/dev/null || true)"
+  if [ -n "$bin_cl" ]; then
+    local real_cl
+    real_cl="$(readlink -f "$bin_cl" 2>/dev/null || echo "$bin_cl")"
+    local cand
+    cand="$(cd "$(dirname "$real_cl")/.." && pwd)"
+    if [ -f "$cand/lib/runtime/libcluster_rt.a" ]; then echo "$cand"; return; fi
+  fi
+  for cand in \
+    "/media/alamgir/debian13-hdd/alamgir-zk/Cluster-Family/cluster-lang" \
+    "/media/alamgir-zk/debian13-hdd/alamgir-zk/Cluster-Family/cluster-lang"; do
+    if [ -x "$cand/bin/cl" ] && [ -f "$cand/lib/runtime/libcluster_rt.a" ]; then echo "$cand"; return; fi
+  done
+  echo "Error: could not locate Cluster toolchain (set CL_ROOT)." >&2
+  exit 1
+}
+
+CL_HOME="$(detect_cl_root)"
+CL="$CL_HOME/bin/cl"
+CLANG="$CL_HOME/cluster-compiler-binary/bin/clang"
+if [ ! -x "$CLANG" ]; then CLANG="$(command -v clang)"; fi
+RT="$CL_HOME/lib/runtime/libcluster_rt.a"
 
 cd "$ROOT"
 mkdir -p bin
@@ -145,6 +168,7 @@ sleep 0.3
 curl -s http://127.0.0.1:18955/ | grep -q "CLUSTER BROWSER"
 curl -s http://127.0.0.1:18955/api/state | grep -q "Cluster Home"
 curl -s http://127.0.0.1:18955/health | grep -q '"status":"ok"'
+curl -s http://127.0.0.1:18955/metrics | grep -q "cluster_browser_tabs"
 curl -s http://127.0.0.1:18955/openapi.json | grep -q '"openapi":"3.0.3"'
 curl -s -X POST http://127.0.0.1:18955/v1/evaluate -d '{"html":"<title>EvalOK</title>","script":"document.title"}' | grep -q 'EvalOK'
 curl -s http://127.0.0.1:18955/v1/text?url=http://127.0.0.1:19411/ | grep -q "Hello Browser"
@@ -246,6 +270,42 @@ python3 -c "d=open('$TMP/img_blit.png','rb').read(8); assert d.startswith(b'\x89
 ./bin/cluster-browser eval --allow-localhost --script 'let res=""; fetchAll(["http://127.0.0.1:19411/","http://127.0.0.1:19411/page2"]).then(a=>{res=a.length;}); res' | grep -q "2"
 ./bin/cluster-browser screenshot --layout --html '<div style="width:100px;height:40px;overflow:hidden;background:#111"><div style="width:300px;height:20px;background:#dc1f3a">TTF Clip</div></div>' -o "$TMP/ttf_clip.png"
 python3 -c "d=open('$TMP/ttf_clip.png','rb').read(8); assert d.startswith(b'\x89PNG\r\n\x1a\n')"
+
+# 4i. Persistent-stdin MCP flush regression test, server/discover, resources/templates/list, profiles & HTML smoke test
+[ "$(./bin/cluster-browser html --html '<title>T</title><p>Hello</p>')" = "<title>T</title><p>Hello</p>" ]
+mkdir -p "$TMP/prof"
+python3 - "$TMP/prof" << 'PY'
+import json, subprocess, sys, time, select
+prof = sys.argv[1]
+p = subprocess.Popen(
+    ["./bin/cluster-browser", "mcp", "--allow-localhost", "--profile", prof],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+)
+try:
+    for mid, meth, params in [
+        ("disc-1", "server/discover", {}),
+        (1, "initialize", {}),
+        (2, "resources/templates/list", {}),
+        (3, "ping", {}),
+        (4, "tools/call", {"name": "browser_navigate", "arguments": {"url": "http://127.0.0.1:19411/"}}),
+        (5, "tools/call", {"name": "browser_snapshot", "arguments": {"format": "markdown", "max_chars": 200}}),
+        (6, "tools/call", {"name": "browser_trace_export", "arguments": {}}),
+        (7, "tools/call", {"name": "browser_session_save", "arguments": {"dir": prof}}),
+        (8, "tools/call", {"name": "browser_session_load", "arguments": {"dir": prof}}),
+    ]:
+        line = json.dumps({"jsonrpc": "2.0", "id": mid, "method": meth, "params": params}) + "\n"
+        p.stdin.write(line.encode())
+        p.stdin.flush()
+        r, _, _ = select.select([p.stdout], [], [], 2.0)
+        assert r, f"MCP stdout buffered/hung on {meth} with stdin open!"
+        resp = p.stdout.readline().decode().strip()
+        data = json.loads(resp)
+        assert "result" in data, f"Unexpected response for {meth}: {resp}"
+finally:
+    p.kill()
+    p.wait()
+PY
+echo "PASS: persistent-stdin MCP flush & conformance verified."
 
 # 5. Build Linux .deb package (if dpkg-deb is installed)
 bash packaging/linux/build_deb.sh

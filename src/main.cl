@@ -149,6 +149,13 @@ fn main() -> int:
             list_push(sess.custom_headers, BrKv(key: sys_str_trim(substring(hdr_arg, 0, hc)), val: sys_str_trim(substring(hdr_arg, hc + 1, string_length(hdr_arg) - hc - 1))))
     px_arg := sys_arg_get("--proxy", "")
     if px_arg != "": sess.proxy_url = px_arg
+    prof_arg := sys_arg_get("--profile", "")
+    if prof_arg != "":
+        sess.profile_dir = prof_arg
+        _ := br_session_load(&sess, prof_arg)
+    eng_arg := sys_arg_get("--engine", "")
+    if eng_arg == "fast" or eng_arg == "chromium" or eng_arg == "auto":
+        sess.engine_mode = eng_arg
 
     if argc < 1:
         return _br_run_tui(&sess, "")
