@@ -1,4 +1,6 @@
-bin/
+!bin/cluster-browser
+!bin/cluster-browser.exe
+!bin/cluster-browser-macos-arm64
 dist/
 *.o
 *.ll
